@@ -76,27 +76,31 @@ def balance(plan, ledger, executor=execute):
     return accounting(ledger, allocation_rows(raw))
 
 
+def config_agents(plan, config):
+    return config.get('agents', plan['agents'])
+
+
 def run_batches(plan):
     if plan['stage'] == 'authorized_cost_pilot' and plan.get('experiment') == 'value-consistency':
         return [[(config, agent, seed) for agent in plan['agents'] for seed in plan['seeds']]
                 for config in plan['configurations']]
-    if plan['stage'] == 'authorized_cost_pilot':
-        return [[(config, agent, seed) for config in plan['configurations']
-                 for agent in plan['agents'] for seed in plan['seeds']]]
     if plan.get('batch_by') == 'group':
         groups = {}
         for config in plan['configurations']:
-            groups.setdefault(config['batch_group'], []).extend((config, agent, seed) for agent in plan['agents'] for seed in plan['seeds'])
-        if any(not 20 <= len(group) <= 40 for group in groups.values()):
+            groups.setdefault(config['batch_group'], []).extend((config, agent, seed) for agent in config_agents(plan, config) for seed in plan['seeds'])
+        if any(not 20 <= len(group) <= plan.get('maximum_batch_runs', 40) for group in groups.values()):
             raise ValueError('each batch group must contain 20--40 jobs')
         return list(groups.values())
+    if plan['stage'] == 'authorized_cost_pilot':
+        return [[(config, agent, seed) for config in plan['configurations']
+                 for agent in config_agents(plan, config) for seed in plan['seeds']]]
     if 'batch_size' in plan:
         size = plan['batch_size']
         if not 20 <= size <= 40:
             raise ValueError('batch size must be within 20--40 jobs')
-        runs = [(config, agent, seed) for config in plan['configurations'] for agent in plan['agents'] for seed in plan['seeds']]
+        runs = [(config, agent, seed) for config in plan['configurations'] for agent in config_agents(plan, config) for seed in plan['seeds']]
         return [runs[index:index + size] for index in range(0, len(runs), size)]
-    return [[(config, agent, seed) for agent in plan['agents'] for seed in plan['seeds']]
+    return [[(config, agent, seed) for agent in config_agents(plan, config) for seed in plan['seeds']]
             for config in plan['configurations']]
 
 

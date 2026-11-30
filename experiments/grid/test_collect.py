@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import hashlib
 
-from collect import complete_rows, interval_cost, named_row, outside_repository, run, shadow_arguments, validate_row
+from collect import compaction_arguments, complete_rows, interval_cost, named_row, outside_repository, run, shadow_arguments, validate_row
 
 
 class CollectionTests(unittest.TestCase):
@@ -212,6 +212,74 @@ class ShadowPassThroughTests(unittest.TestCase):
                 self.assertEqual(argv[argv.index("--evaluation-blocks") + 1], "validation")
             self.assertEqual(seen["acs2vcp_k2"][seen["acs2vcp_k2"].index("--vcp-temperature") + 1], "24")
             self.assertNotIn("--vcp-temperature", seen["acs2vcp_k2_uniform"])
+
+
+class CompactionPassThroughTests(unittest.TestCase):
+    SPECIFICATION = "specifications/online_mature_subsumption_periodic.json"
+
+    def test_the_registered_specification_resolves_inside_the_clone_and_its_hash_is_verified(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repository = Path(temporary) / "clone"
+            (repository / "specifications").mkdir(parents=True)
+            (repository / self.SPECIFICATION).write_bytes(b'{"mode": "apply"}\n')
+            settings = {"compaction": self.SPECIFICATION,
+                        "compaction_sha256": hashlib.sha256(b'{"mode": "apply"}\n').hexdigest()}
+            self.assertEqual(compaction_arguments(settings, repository),
+                             ["--compaction", str((repository / self.SPECIFICATION).resolve())])
+            self.assertEqual(compaction_arguments({"temperature": 24}, repository), [])
+            self.assertEqual(compaction_arguments({}, None), [])
+            for changed in (dict(settings, compaction_sha256="0" * 64),
+                            {"compaction": self.SPECIFICATION},
+                            dict(settings, compaction="../outside.json"),
+                            dict(settings, compaction=str(repository / self.SPECIFICATION)),
+                            dict(settings, compaction="specifications/missing.json")):
+                with self.subTest(settings=changed), self.assertRaises(ValueError):
+                    compaction_arguments(changed, repository)
+            with self.assertRaises(ValueError):
+                compaction_arguments(settings, None)
+            (repository / self.SPECIFICATION).write_bytes(b'{"mode": "off"}\n')
+            with self.assertRaises(ValueError):
+                compaction_arguments(settings, repository)
+
+    def test_the_command_carries_the_compaction_flag_only_for_the_compacting_run(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            repository = root / "clone"
+            (repository / "specifications").mkdir(parents=True)
+            (repository / self.SPECIFICATION).write_bytes(b'{"mode": "apply"}\n')
+            digest = hashlib.sha256(b'{"mode": "apply"}\n').hexdigest()
+            config = {"id": "test_cracs", "task": "maze4", "cap": 5, "pool": "full", "row_pool": "full",
+                      "encoding": "coordinates", "targets": [1], "protocol": "maze-pairs-v1",
+                      "evaluation_blocks": ["validation"],
+                      "agent_settings": {"acs2vcp_k2_compacting": {"compaction": self.SPECIFICATION,
+                                                                   "compaction_sha256": digest, "temperature": 24},
+                                         "acs2vcp_k2": {"temperature": 24}}}
+            binary = root / "writer"
+            row = json.dumps({"wall_seconds_train": 0.001, "wall_seconds_eval": 0.001, "nominal_step": 1})
+            binary.write_text("#!/usr/bin/env python3\nimport json, sys\nfrom pathlib import Path\n"
+                              "out = Path(sys.argv[sys.argv.index('--out') + 1])\n"
+                              "out.with_name('argv.json').write_text(json.dumps(sys.argv[1:]))\n"
+                              "out.write_text(" + repr(row + "\n") + ")\n")
+            binary.chmod(0o755)
+            manifest = {"configurations": [config], "agents": ["acs2vcp_k2_compacting", "acs2vcp_k2"],
+                        "pilot_seed": 42, "first_row_timeout_seconds": 3, "process_timeout_seconds": 5}
+            path = root / "manifest.json"
+            path.write_text(json.dumps(manifest))
+            seen = {}
+            for index, agent in enumerate(manifest["agents"]):
+                args = argparse.Namespace(manifest=path, binary=binary, index=index, commit="a" * 40,
+                                          output=root / ("out-" + agent), sample_interval=0.001,
+                                          repository=str(repository))
+                with patch.dict("os.environ", {"SLURM_JOB_PARTITION": "lem-cpu-normal"}), \
+                        patch("collect.process_sample", return_value=(0.0, 0)), patch("collect.validate_row"), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    run(args)
+                seen[agent] = json.loads(next(args.output.glob("*/argv.json")).read_text())
+            argv = seen["acs2vcp_k2_compacting"]
+            self.assertEqual(argv[argv.index("--agents") + 1], "acs2vcp_k2_compacting")
+            self.assertEqual(argv[argv.index("--compaction") + 1], str((repository / self.SPECIFICATION).resolve()))
+            self.assertEqual(argv[argv.index("--vcp-temperature") + 1], "24")
+            self.assertNotIn("--compaction", seen["acs2vcp_k2"])
 
 
 if __name__ == "__main__":

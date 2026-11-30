@@ -1,18 +1,24 @@
 import argparse
 import sys
 
-from protocol import HERE, dump, intervention_draft, intervention_specifications, load, sha256, shadow_protocol
+from protocol import (HERE, dump, intervention_draft, intervention_specifications, load, online_protocol,
+                      online_specifications, sha256, shadow_protocol)
 
 SHADOW = HERE / 'shadow-protocol.json'
 INTERVENTION = HERE / 'intervention-draft.json'
 APPROVAL = HERE / 'approval.json'
+ONLINE = HERE / 'online-protocol.json'
+ONLINE_APPROVAL = HERE / 'online-approval.json'
 
 
 def outputs():
     result = {INTERVENTION.parent / 'specifications' / name: dump(value)
               for name, value in intervention_specifications().items()}
     result[INTERVENTION] = dump(intervention_draft())
+    result.update({INTERVENTION.parent / 'specifications' / name: dump(value)
+                   for name, value in online_specifications().items()})
     result[SHADOW] = dump(shadow_protocol())
+    result[ONLINE] = dump(online_protocol())
     return result
 
 
@@ -25,6 +31,17 @@ def approval_problem():
         return 'approval.json does not carry the hash of shadow-protocol.json'
     if approval.get('phase_cpu_hour_limit') != registration['cost']['cpu_hour_ceiling']:
         return 'approval.json carries another CPU-hour ceiling than shadow-protocol.json'
+    return None
+
+
+def online_approval_problem():
+    if not ONLINE_APPROVAL.exists():
+        return None
+    approval = load(ONLINE_APPROVAL)
+    if approval.get('approved') is not True or approval.get('plan_sha256') != sha256(ONLINE):
+        return 'online-approval.json does not carry the hash of online-protocol.json'
+    if approval.get('phase_cpu_hour_limit') != load(ONLINE)['execution']['pilot']['phase_cpu_hour_limit']:
+        return 'online-approval.json carries another CPU-hour ceiling than online-protocol.json'
     return None
 
 
@@ -41,8 +58,10 @@ def main():
             path.write_text(content)
     if stale:
         sys.exit('registration differs from its generator: ' + ', '.join(stale))
-    if arguments.check and approval_problem():
-        sys.exit(approval_problem())
+    if arguments.check:
+        problem = approval_problem() or online_approval_problem()
+        if problem:
+            sys.exit(problem)
 
 
 if __name__ == '__main__':

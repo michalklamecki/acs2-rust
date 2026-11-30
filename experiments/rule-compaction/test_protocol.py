@@ -7,7 +7,8 @@ import unittest
 from protocol import (COMPACTING_RUN_NAMES, EVALUATION_MAZES, INTERVENTION_POINTS, ROOT, SHADOW_ARMS, SPECIFICATIONS,
                       TUNING_MAZES, TUNING_SEEDS, UNTOUCHED_BY_TUNING, intervention_specifications, load, sha256,
                       sha256_of_text, dump)
-from register import INTERVENTION, SHADOW, outputs
+from protocol import ONLINE_METHODS, ONLINE_TARGETS, online_specifications
+from register import INTERVENTION, ONLINE, SHADOW, outputs
 
 sys.path.insert(0, str(ROOT / 'experiments/grid'))
 
@@ -16,6 +17,7 @@ from agent_names import plain_family
 
 SHADOW_PROTOCOL = load(SHADOW)
 DRAFT = load(INTERVENTION)
+ONLINE_PROTOCOL = load(ONLINE)
 PAIRS = load(ROOT / 'experiments/maze-baselines/pair-protocol.json')
 
 
@@ -196,6 +198,91 @@ class SpecificationDirectoryTests(unittest.TestCase):
     def test_generated_text_hashes_agree_with_files(self):
         for name, specification in intervention_specifications().items():
             self.assertEqual(sha256(SPECIFICATIONS / name), sha256_of_text(dump(specification)))
+
+
+class OnlineRegistrationTests(unittest.TestCase):
+    def test_it_is_pinned_unapproved_and_names_its_own_approval_record(self):
+        self.assertEqual(ONLINE_PROTOCOL['pair_protocol_sha256'], sha256(ROOT / 'experiments/maze-baselines/pair-protocol.json'))
+        self.assertIs(ONLINE_PROTOCOL['approved'], False)
+        self.assertEqual(ONLINE_PROTOCOL['approval']['record'], 'online-approval.json')
+        self.assertEqual(ONLINE_PROTOCOL['split']['block'], 'validation')
+        self.assertEqual(ONLINE_PROTOCOL['split']['pilot_seeds'], [42])
+        self.assertEqual(ONLINE_PROTOCOL['split']['grid_seeds'], list(range(42, 52)))
+        self.assertEqual(ONLINE_PROTOCOL['execution']['grid']['stage'], 'draft_limits_after_pilot')
+        self.assertIsNone(ONLINE_PROTOCOL['execution']['grid']['phase_cpu_hour_limit'])
+
+    def test_the_mazes_are_the_six_pair_configurations_with_dense_targets_on_the_validation_block(self):
+        mazes = list(dict.fromkeys(entry['registered_id'] for entry in ONLINE_PROTOCOL['configurations']))
+        self.assertEqual(mazes, list(EVALUATION_MAZES))
+        baseline = {entry['id']: entry for entry in load(ROOT / 'experiments/maze-baselines/grid-plan.json')['configurations']}
+        for configuration in ONLINE_PROTOCOL['configurations']:
+            self.assertEqual(configuration['evaluation_blocks'], ['validation'])
+            budget = baseline[configuration['registered_id']]['budget_steps']
+            self.assertEqual(configuration['budget_steps'], budget)
+            self.assertEqual(configuration['targets'], list(ONLINE_TARGETS) + ([4000000] if budget == 4000000 else []))
+        self.assertEqual({entry['budget_steps'] for entry in ONLINE_PROTOCOL['configurations']
+                          if entry['registered_id'] == 'woods14_c18_pairs'}, {4000000})
+
+    def test_there_are_27_runs_per_maze_and_seed_with_acs2_in_three_arms_only(self):
+        for maze in EVALUATION_MAZES:
+            configurations = [entry for entry in ONLINE_PROTOCOL['configurations'] if entry['registered_id'] == maze]
+            self.assertEqual([entry['row_arm'] for entry in configurations], list(ONLINE_METHODS))
+            self.assertEqual(sum(len(entry['agents']) for entry in configurations), 27)
+            idle = configurations[-1]
+            self.assertNotIn('acs2_compacting', idle['agents'])
+            self.assertEqual(len(idle['agents']), 6)
+        self.assertEqual(len(ONLINE_PROTOCOL['arms']), 27)
+
+    def test_plain_names_carry_no_compaction_and_compacting_names_a_pinned_specification(self):
+        for configuration in ONLINE_PROTOCOL['configurations']:
+            self.assertEqual(set(configuration['agent_settings']), set(configuration['agents']))
+            self.assertEqual(set(configuration['limits_minutes']), set(configuration['agents']))
+            for run, settings in configuration['agent_settings'].items():
+                self.assertEqual(plain_family(run) != run, configuration['row_arm'] != 'none')
+                self.assertEqual('compaction' in settings, configuration['row_arm'] != 'none')
+                self.assertEqual(settings.get('temperature'), 24 if plain_family(run) in ('acs2vcp_k2', 'acs2vcp_k4') else None)
+                if 'compaction' in settings:
+                    self.assertEqual(settings['compaction_sha256'], sha256(ROOT / settings['compaction']))
+                    memory = plain_family(run) != 'acs2'
+                    self.assertEqual(Path(settings['compaction']).name,
+                                     f"online_{configuration['row_arm']}_periodic" + ('' if memory else '_without_evidence') + '.json')
+
+    def test_the_specifications_share_one_trigger_and_differ_only_in_the_operators(self):
+        specifications = online_specifications()
+        self.assertEqual(len(specifications), 5)
+        for name, specification in specifications.items():
+            with self.subTest(name=name):
+                self.assertEqual(specification['mode'], 'apply')
+                self.assertEqual(specification['trigger'], dict(kind='periodic', every_interactions=50000))
+                self.assertEqual(specification['theta_r'], 0.9)
+                self.assertEqual(specification['strength']['maturity_experience'], 20)
+                self.assertTrue(specification['census'])
+                evidence = 'without_evidence' not in name
+                self.assertEqual(specification['evidence_sample'], 2000 if evidence else 0)
+                self.assertEqual(specification['audit']['policy'], 'observe' if evidence else 'skip')
+        self.assertEqual(specifications['online_cracs_blind_periodic.json']['operators'],
+                         [dict(kind='cracs_subsumption', guarded=False)])
+        self.assertEqual(specifications['online_mature_subsumption_periodic.json']['operators'],
+                         [dict(kind='mature_subsumption', guarded=True)])
+        idle = specifications['online_mature_subsumption_idle_periodic.json']
+        self.assertEqual(idle['operators'][1], dict(kind='idle_pruning', min_experience=5))
+        self.assertEqual(idle['strength']['idle_audits'], 3)
+
+    def test_limits_follow_the_archived_rule_and_the_pilot_reservation_is_runs_times_array_limit(self):
+        cost = ONLINE_PROTOCOL['cost']
+        for configuration in ONLINE_PROTOCOL['configurations']:
+            for run, limit in configuration['limits_minutes'].items():
+                archived = cost['archived_limit_minutes'][configuration['registered_id']][plain_family(run)]
+                self.assertEqual(limit, max(2 * archived, archived + 30))
+                self.assertLessEqual(limit, cost['array_limit_minutes'][configuration['registered_id']])
+        self.assertEqual(cost['pilot_hard_reservation_minutes'], 27 * sum(cost['array_limit_minutes'].values()))
+        self.assertEqual(cost['pilot_runs'], 162)
+        self.assertEqual(cost['pilot_cpu_hour_ceiling'], -(-cost['pilot_hard_reservation_minutes'] // 60))
+        self.assertEqual(ONLINE_PROTOCOL['execution']['grid']['runs'], 1620)
+        self.assertEqual(ONLINE_PROTOCOL['execution']['grid']['pilot_allocation_cpu_seconds'],
+                         cost['pilot_hard_reservation_minutes'] * 60)
+
+
 
 
 if __name__ == '__main__':

@@ -116,6 +116,13 @@ class CompactingRowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'registered one'):
             validate_row(copy.deepcopy(entry['row']), configured, entry['run'], 42, 'a' * 40, entry['target'])
 
+    def test_a_registered_specification_path_is_verified_by_hash_at_launch_not_by_the_row(self):
+        entry = entry_of('acs2her_compacting')
+        configured = config(entry)
+        configured['agent_settings'][entry['run']] = dict(compaction='experiments/rule-compaction/specifications/x.json',
+                                                          compaction_sha256='0' * 64)
+        validate_row(copy.deepcopy(entry['row']), configured, entry['run'], 42, 'a' * 40, entry['target'])
+
     def test_totals_costs_and_records_are_cross_checked(self):
         entry = entry_of('acs2vcp_k4_uniform_compacting')
         mutations = {

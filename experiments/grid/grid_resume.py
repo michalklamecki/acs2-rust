@@ -20,7 +20,7 @@ def resume(root, execute, command_builder):
     require_authorization(root, plan, digest)
     if 'authorization_plan' in plan and plan['stage'] != 'authorized_cost_pilot':
         approval = json.loads((root / 'approval.json').read_text())
-        if approval != json.loads((Path(plan['authorization_plan']).parent / 'approval.json').read_text()):
+        if approval != json.loads((Path(plan['authorization_plan']).parent / plan.get('approval_record', 'approval.json')).read_text()):
             raise ValueError('resumption requires the same explicit approval')
     ledger = json.loads((root / 'ledger.json').read_text())
     batches = run_batches(plan)

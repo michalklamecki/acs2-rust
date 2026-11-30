@@ -83,19 +83,27 @@ def named_row(row, config):
     return dict(row, arm=config['row_arm'])
 
 
-def shadow_arguments(settings, repository):
-    registered = settings.get('compaction_shadow')
+def specification_arguments(settings, repository, key, flag):
+    registered = settings.get(key)
     if registered is None:
         return []
     if repository is None:
-        raise ValueError('a compaction shadow specification resolves inside the measurement repository')
+        raise ValueError(f'a {key} specification resolves inside the measurement repository')
     base = Path(repository).resolve()
     path = (base / registered).resolve()
     if Path(registered).is_absolute() or not path.is_relative_to(base) or not path.is_file():
-        raise ValueError('compaction shadow specification is not a file of the measurement repository')
-    if hashlib.sha256(path.read_bytes()).hexdigest() != settings.get('compaction_shadow_sha256'):
-        raise ValueError('compaction shadow specification differs from its registered hash')
-    return ['--compaction-shadow', str(path)]
+        raise ValueError(f'{key} specification is not a file of the measurement repository')
+    if hashlib.sha256(path.read_bytes()).hexdigest() != settings.get(key + '_sha256'):
+        raise ValueError(f'{key} specification differs from its registered hash')
+    return [flag, str(path)]
+
+
+def shadow_arguments(settings, repository):
+    return specification_arguments(settings, repository, 'compaction_shadow', '--compaction-shadow')
+
+
+def compaction_arguments(settings, repository):
+    return specification_arguments(settings, repository, 'compaction', '--compaction')
 
 
 def process_sample(pid):
@@ -142,7 +150,8 @@ def run(args):
         agent = manifest["agents"][args.index % 2]
         seed = manifest["pilot_seed"]
     agent_settings = config.get('agent_settings', {}).get(agent, {})
-    shadow = shadow_arguments(agent_settings, getattr(args, 'repository', None))
+    repository = getattr(args, 'repository', None)
+    shadow = shadow_arguments(agent_settings, repository) + compaction_arguments(agent_settings, repository)
     directory = outside_repository(Path(args.output) / f"{config['id']}_{agent}_s{seed}")
     directory.mkdir(parents=True, exist_ok=False)
     labeled = 'row_arm' in config

@@ -35,7 +35,7 @@ def validate_specification(parameters, config, agent):
     if parameters['mode'] not in ('off', 'shadow', 'apply'):
         raise ValueError('unknown compaction mode')
     registered = config.get('agent_settings', {}).get(agent, {}).get('compaction')
-    if registered is not None and parameters != registered:
+    if isinstance(registered, dict) and parameters != registered:
         raise ValueError('compaction specification differs from the registered one')
     return parameters
 

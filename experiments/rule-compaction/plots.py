@@ -17,6 +17,10 @@ ARMS = {'none': ('no compaction', '#222222'),
 SHADOW_ENTRIES = ['mature_subsumption_exact', 'cracs_subsumption_blind', 'cracs_subsumption_guarded',
                   'mature_subsumption_then_idle_pruning']
 SHADOW_COLORS = ['#0072b2', '#d55e00', '#cc79a7', '#009e73', '#e69f00', '#56b4e9', '#999999']
+SHADOW_LABELS = {'mature_subsumption_exact': 'would leave: A2 mature subsumption',
+                 'cracs_subsumption_blind': 'would leave: CRACS (blind)',
+                 'cracs_subsumption_guarded': 'would leave: A1 CRACS with value guard',
+                 'mature_subsumption_then_idle_pruning': 'would leave: A2 + A4 idle pruning'}
 BAND = 'mean ± SE over seeds'
 
 
@@ -105,15 +109,15 @@ def figure(task, rows, mode, entries, cost, plt):
         top, middle = axes[0][column], axes[1][column]
         arms = [a for a in ARMS if (task, family, a) in size] if mode == 'online' else ['none']
         for arm in arms:
-            label, color = ARMS[arm]
-            draw(top, size[(task, family, arm)], color, label if mode == 'online' else 'actual population')
+            label, color = ARMS[arm] if mode == 'online' else ('actual population', ARMS[arm][1])
+            draw(top, size[(task, family, arm)], color, label)
             if (task, family, arm) in knowledge:
                 draw(middle, knowledge[(task, family, arm)], color, label)
             if cost and (task, family, arm) in tests:
                 draw(axes[2][column], tests[(task, family, arm)], color, label)
         for index, label in enumerate(entries if mode == 'shadow' else []):
             if (task, family, 'none') in shadow[label]:
-                draw(top, shadow[label][(task, family, 'none')], SHADOW_COLORS[index % len(SHADOW_COLORS)], label, '--')
+                draw(top, shadow[label][(task, family, 'none')], SHADOW_COLORS[index % len(SHADOW_COLORS)], SHADOW_LABELS.get(label, label), '--')
         axes[0][column].set_title(TITLES[family], fontsize=9)
         top.set_xscale('log')
         middle.set_ylim(0, 1.02)

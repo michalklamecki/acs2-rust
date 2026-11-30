@@ -21,3 +21,6 @@ reports/slurm-*.wrapper
 # Local notes and one-off task reports are not committed (see CLAUDE.md)
 *.local.md
 scratchpad/
+
+# Personal working material of the rule compaction line: Polish documents, figures, local copies of cluster runs
+/local/

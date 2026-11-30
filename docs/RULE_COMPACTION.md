@@ -172,7 +172,7 @@ Everything below is implemented and tested; what has run on the cluster is liste
 - **Shadow measurement** (`shadow-protocol.json`): the seed-42 pilot (`shadow-pilot-4`) and the
   grid of seeds 42-46 (`shadow-grid`, 105 of 105 runs) completed on the cluster at commit
   `0643089`, about 6.3 CPU-hours. Raw rows live under `~/compaction_runs/` on the cluster and in a
-  local copy outside the checkout. Under the strict lossless audit, guarded CRACS and exact mature
+  local copy in the git-ignored `local/rule-compaction/cluster-runs/`. Under the strict lossless audit, guarded CRACS and exact mature
   subsumption would remove roughly a third to a half of each population and passed every audit;
   blind CRACS removes about as much and almost never passes. These are shadow readings: learning
   was never changed by them.

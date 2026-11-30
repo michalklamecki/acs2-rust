@@ -27,10 +27,10 @@ approval `online-approval.json`, 2026-11-30).
 ## Next steps
 
 1. Wait until the queue is empty. Check with `sacct` that every element `COMPLETED`, then pull
-   the root to `~/compaction_runs/` on the laptop with rsync, without deletion (see the traps
-   below).
+   the root to `local/rule-compaction/cluster-runs/` with rsync, without deletion (see the
+   traps below).
 2. Draw the comparison figures:
-   `uv run --project tools python -B experiments/rule-compaction/plots.py --mode online --out ~/Desktop/wykresy-kompaktowanie ~/compaction_runs/online-pilot`
+   `uv run --project tools python -B experiments/rule-compaction/plots.py --mode online --out local/rule-compaction/figures local/rule-compaction/cluster-runs/online-pilot`
    (add `--cost` for cumulative perception tests). Population is on top, knowledge below, on a
    shared log axis of interactions, as the supervisor asked.
 3. Report the measured cost (CPU time per run, per maze and per agent) beside the registered
@@ -42,8 +42,8 @@ approval `online-approval.json`, 2026-11-30).
    grid at pilot limits would reserve about 1,336 CPU-hours, more than the grant, so the limits
    must come from the pilot.
 5. Generate removed-rule examples from a full-length run on the cluster, not on the laptop, with
-   `acs2-measure/examples/compaction_examples.rs`. Replace the short-run examples in the user's
-   Polish document.
+   `acs2-measure/examples/compaction_examples.rs`. Replace the short-run examples in
+   `local/rule-compaction/documents/reguly-kompaktowania.md`.
 
 Do not write that an arm "plateaus" or "removes little" from a single seed or an early
 checkpoint (`CLAUDE.md`, "The failure mode this project keeps hitting").
@@ -68,16 +68,20 @@ The user then decided:
   fit a ceiling. If a run times out, raise its limit and re-register. A new phase or a new grid
   still needs the user's approval.
 
-## Outside the checkout (do not commit these)
+## Personal working material: `local/rule-compaction/` (git-ignored, never committed)
 
-- `~/Desktop/konsultacja-kompaktowanie-regul.md`: the user's notes for the consultation, in
+The user wants this material inside the repository directory and never loose on the Desktop or in
+the home directory. `/local/` is in `.gitignore`, so nothing there reaches the public repository.
+Put every new figure, Polish document or pulled run root here, and nowhere else.
+
+- `documents/konsultacja-kompaktowanie-regul.md`: the user's notes for the consultation, in
   Polish, with the shadow results.
-- `~/Desktop/reguly-kompaktowania.md`: operator definitions and removed-rule examples, in
-  Polish, for the user and the supervisor.
-- `~/Desktop/wykresy-kompaktowanie/`: the figures. The `shadow_*.png` and `shadow_*.pdf` files
-  are drawn from the shadow grid.
-- `~/compaction_runs/`: the local copy of the cluster result roots (`shadow-grid`, the shadow
-  pilots, and later `online-pilot`).
+- `documents/reguly-kompaktowania.md`: operator definitions and removed-rule examples, in Polish,
+  for the user and the supervisor.
+- `figures/`: the figures. The `shadow_*.png` and `shadow_*.pdf` files are drawn from the shadow
+  grid.
+- `cluster-runs/`: the local copy of the cluster result roots (`shadow-grid`, the shadow pilots,
+  and later `online-pilot`). On the cluster they stay in `~/compaction_runs/`.
 
 ## Cluster procedure and traps
 
@@ -91,7 +95,8 @@ The user then decided:
 - **SSH:** the login node allows at most 4 new connections per minute. Reuse one connection
   (`-o ControlMaster=auto -o ControlPath=~/.ssh/cm-wcss-%r@%h -o ControlPersist=20m`) and poll
   no more often than every 5 minutes.
-- **rsync from macOS** needs an absolute remote path (`$WCSS_HOST:/home/$WCSS_USER/compaction_runs/`).
+- **rsync from macOS** needs an absolute remote path, for example
+  `rsync -a "$WCSS_USER@$WCSS_HOST:/home/$WCSS_USER/compaction_runs/" local/rule-compaction/cluster-runs/`.
   A relative `host:compaction_runs/` was parsed wrongly.
 - **Outage on 2026-11-30:** the home directory was briefly missing on the login node (autofs did
   not mount it), and `sbatch` and `squeue` were absent from the `PATH`. It recovered within

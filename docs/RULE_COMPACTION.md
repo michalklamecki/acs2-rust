@@ -107,7 +107,7 @@ ACS2ER, ACS2HER and baseline ACS2VCP.
 
 ### What exists
 
-Everything below is implemented and tested locally. Nothing has run on the cluster.
+Everything below is implemented and tested; what has run on the cluster is listed under "What has been run".
 
 - **Operators** (`acs2-core/src/compaction/`), each a pure function from a population to a
   `ReductionOutcome` with one verdict per rule:
@@ -169,23 +169,24 @@ Everything below is implemented and tested locally. Nothing has run on the clust
 
 ### What has been run
 
-Nothing on the cluster. Local checks were unit tests and tiny smoke runs (one maze, a few
-hundred interactions). No scientific result exists yet, so no claim about how much a
-population can be reduced, or what it costs, is made anywhere.
+- **Shadow measurement** (`shadow-protocol.json`): the seed-42 pilot (`shadow-pilot-4`) and the
+  grid of seeds 42-46 (`shadow-grid`, 105 of 105 runs) completed on the cluster at commit
+  `0643089`, about 6.3 CPU-hours. Raw rows live under `~/compaction_runs/` on the cluster and in a
+  local copy outside the checkout. Under the strict lossless audit, guarded CRACS and exact mature
+  subsumption would remove roughly a third to a half of each population and passed every audit;
+  blind CRACS removes about as much and almost never passes. These are shadow readings: learning
+  was never changed by them.
+- **Online compaction pilot** (`online-protocol.json`, approved in `online-approval.json` on
+  2026-11-30): seed 42, six mazes, seven agents, arms no compaction, blind CRACS, exact mature
+  subsumption and mature subsumption then idle pruning, periodic every 50,000 interactions,
+  observed audit; 162 runs submitted into `~/compaction_runs/online-pilot` at commit `d3b971f`.
 
 ### Next step
 
-The shadow measurement (`experiments/rule-compaction/shadow-protocol.json`) is approved by the
-user (2026-11-19: the seed-42 pilot, then the grid of seeds 42-46, with a CPU-hour ceiling above
-the plan's 6; `approval.json`) and wired to the shared grid path (`execution.py`,
-`collect.py` pass-through of `compaction_shadow`, hash verified on the node). Registered hard
-limits are `max(2 x archived, archived + 30)` minutes per run; the pilot reserves 882 minutes
-and the grid 3,990, so the ceiling is 82 CPU-hours. Registered specification paths are relative to the repository root (the first pilot attempt,
-root `~/compaction_runs/shadow-pilot`, stopped on every element because they were relative to the
-experiment directory; the registration was corrected and re-approved in substance). The next step is
-the seed-42 pilot into a new root, `shadow-pilot-2`, from the cluster clone, as described in `experiments/rule-compaction/README.md`, "Submitting the shadow
-measurement". Its gate decides which at most three operators go forward to the single-reduction
-measurement, which exists only as a draft.
+Collect the online pilot, report its measured cost beside the registered limits, re-register the
+ten-seed grid with limits from that cost and get the user's approval for it. Figures come from
+`experiments/rule-compaction/plots.py`; removed-rule examples from
+`acs2-measure/examples/compaction_examples.rs`.
 
 ### Known open questions
 

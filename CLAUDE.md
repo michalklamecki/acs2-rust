@@ -5,7 +5,7 @@ anything else**, because the cluster rules below belong to one of them:
 
 | line | what it is | branch | its live state |
 |---|---|---|---|
-| **Rule compaction** | this fork's thesis: ACS2VCP with adaptive rule population compaction | `klamecki/adaptive-rule-compacting` | `docs/RULE_COMPACTION.md` |
+| **Rule compaction** | this fork's thesis: ACS2VCP with adaptive rule population compaction | `klamecki/adaptive-rule-compacting` | `RULE_COMPACTION_HANDOFF.md` (work in flight), `docs/RULE_COMPACTION.md` (thesis and plan) |
 | **MPX scaling** | multiplexer sizes past the literature's 135 bits, on WCSS | `feature/mpx264` | `docs/AGENT_HANDOFF.md` |
 | **Trajectory utility** | goal and experience selection, ACS2HER/TU | `feature/trajectory-utility` | `~/Desktop/acs2-notatki/tu-stan.md`, outside the checkout |
 
@@ -14,6 +14,10 @@ trajectory utility are the upstream author's lines; their branches, private note
 clones and run archives are not in this fork, and their procedures (`tools/sync_runs.sh`,
 the k=264 chain) do not apply to rule compaction. If nobody told you which line you are
 on, ask before touching anything.
+
+`RULE_COMPACTION_HANDOFF.md` at the repository root is the live state of the rule compaction
+line: what is running on the cluster, the user's decisions, the next steps and the cluster
+traps. Read it first if you are on that line, and update it whenever that state changes.
 
 `docs/AGENT_HANDOFF.md` is the live state of the MPX line: results, what is running on the
 cluster, which claims were corrected, and how the user works. Read it first if you are on

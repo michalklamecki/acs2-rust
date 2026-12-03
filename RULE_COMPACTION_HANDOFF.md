@@ -8,24 +8,41 @@ the next agent must do. Update it whenever the state below changes.
 
 ## What is running now
 
-Nothing. The **online compaction pilot** (registration `experiments/rule-compaction/online-protocol.json`,
-approval `online-approval.json`, 2026-11-30) has finished.
+**Online compaction grid** (registration `experiments/rule-compaction/online-protocol.json`,
+approval `online-approval.json`, 2026-12-03).
 
-- Seed 42; six mazes of `maze-pairs-v1` (maze4, maze5, maze6, maze7, woods14, mazema), all
-  evaluated on the `validation` block; seven agents (acs2, acs2er, acs2her, acs2vcp_k2,
-  acs2vcp_k4 at temperature 24, and the uniform k=2/k=4 controls).
-- Arms: `none` (plain run name), blind CRACS, exact mature subsumption (A2), and A2 then idle
-  pruning (A4, `idle_audits` 3). Plain ACS2 has no memory, so it runs the first three only. All
-  compaction is periodic every 50,000 interactions, per head for ACS2VCP, with an audit in
-  `observe` mode (records, never rejects).
-- 162 runs at commit `d3b971f`, binary SHA-256
-  `2eb5bce02e4392c1042fc1cf16f7619562645d9d96490856bed2a3e8c93bb056`. Every run exited 0 with all
-  rows, and no records were omitted.
-- Cluster root: `~/compaction_runs/online-pilot`. Local copy:
-  `local/rule-compaction/cluster-runs/online-pilot`. Figures:
-  `local/rule-compaction/figures/online_*.{png,pdf}`, drawn with `--success --cost`.
+- Seeds 42-51, six mazes, seven agents, five arms: none, blind CRACS, guarded CRACS (A1), A2,
+  and A2+A4. Plain ACS2 runs four arms; it has no A2+A4. That gives 2040 runs in 18 chained arrays.
+  Each maze has three arrays by agent cost: `acs2vcp_k4` with 50 runs, `acs2vcp_k2` with 50, and
+  the rest with 240. The hard reservation is 387 CPU-hours; the expected real use is about
+  80 CPU-hours.
+- Submitted at commit `cde006c`, binary SHA-256
+  `8b0eed6555175de6cfdd575e5e84922a3a64881382459bbc9d44b1df499d17ab`. Root on the cluster:
+  `~/compaction_runs/online-grid`. The cluster clone must stay at `cde006c` until the grid
+  finishes, because resume checks the clone's `HEAD` against the plan.
+- **Submission is incremental.** The account allows at most 500 queued jobs
+  (`AssocMaxSubmitJobLimit`, and every array element counts). `submit.py` placed the first five
+  arrays (440 runs) and stopped. The autopilot `~/acs2-smoke/autopilot-online-grid.sh`, started
+  with `nohup setsid` on the login node, calls `resume()` every 10 minutes until all 18 arrays
+  are in. Its log is `~/acs2-smoke/autopilot-online-grid.log`. Refusals are recorded in
+  `submission-events.jsonl` in the root.
+- The autopilot imports `grid_resume.py` from `~/acs2-smoke/online-grid-resume/`, a copy taken
+  from commit `2a8110d`, which logs events to the root when a plan has no `budget_scope`. Every
+  other module, and `grid_job.sh` on the nodes, still comes from the frozen clone.
+- To stop it, kill the script and its `sleep`; the `sleep` holds the flock on
+  `autopilot-online-grid.lock`. To stop the grid, put a `STOP` file in the root.
 
-## Online pilot readings (one seed; not claims)
+**Next steps:**
+1. When the grid finishes, pull it to `local/rule-compaction/cluster-runs/online-grid`.
+2. Draw the figures with `--success --cost`.
+3. Update the Polish PDF report in `local/rule-compaction/documents/raport/` with the ten-seed
+   results.
+
+## Completed: online pilot (seed 42, 162 runs, commit `d3b971f`)
+
+Root `~/compaction_runs/online-pilot`, local copy `local/rule-compaction/cluster-runs/online-pilot`.
+
+### Readings (one seed; not claims)
 
 - **Cost:** 6.24 CPU-hours in total. The longest run took 16.5 minutes (maze7); the longest per
   maze were maze4 7.3, maze5 13.8, maze6 15.6, maze7 16.5, woods14 4.8 and mazema 2.1 minutes.
@@ -53,17 +70,12 @@ approval `online-approval.json`, 2026-11-30) has finished.
   removed specific rules covered, so values drift after the reduction. The audit only sees the
   moment of reduction.
 
-## Next steps
+## Next steps after the grid
 
-1. Re-register the ten-seed grid (seeds 42-51, `online-grid`, currently
-   `draft_limits_after_pilot`) with limits from the measured cost above. Run `register.py`,
-   then ask the user to approve the new bytes, by a new hash in `online-approval.json`. Whether
-   to change the arm set in light of the pilot is the user's decision.
-2. Generate removed-rule examples from a full-length run on the cluster, not on the laptop, with
-   `acs2-measure/examples/compaction_examples.rs`. Replace the short-run examples in
-   `local/rule-compaction/documents/reguly-kompaktowania.md`.
-3. Test the value-drift mechanism behind the ACS2 success drop. One way: an audit at the next
-   checkpoint, not only at the moment of reduction.
+1. Generate removed-rule examples from a full-length run on the cluster, not on the laptop, with
+   `acs2-measure/examples/compaction_examples.rs`.
+2. Test the value-drift mechanism behind the plain ACS2 success drop. One way: an audit at the
+   next checkpoint, not only at the moment of reduction.
 
 Do not write that an arm "plateaus" or "removes little" from a single seed or an early
 checkpoint (`CLAUDE.md`, "The failure mode this project keeps hitting").
@@ -84,6 +96,8 @@ The user then decided:
   literature method), A2, and A2+A4. Guarded CRACS (A1) and the dynamic thresholds (A5) were not
   chosen for the online comparison.
 - **Rule record:** both the operator definitions and real examples of removed rules.
+- **A1 added (2026-12-03):** guarded CRACS joined the grid's arms, so there are more methods
+  to compare.
 - **CPU ceilings are not binding:** "if it is more, that is fine". Do not shrink arms or seeds to
   fit a ceiling. If a run times out, raise its limit and re-register. A new phase or a new grid
   still needs the user's approval.
@@ -122,6 +136,10 @@ Put every new figure, Polish document or pulled run root here, and nowhere else.
   not mount it), and `sbatch` and `squeue` were absent from the `PATH`. It recovered within
   about an hour. If it happens again, wait. If it persists, the user writes to the WCSS
   helpdesk; agents do not.
+- **Queue limit:** at most 500 queued jobs per account (`AssocMaxSubmitJobLimit`), and every
+  array element counts. A grid larger than that is submitted incrementally with `resume()`.
+- **zsh on the laptop:** inside double quotes, `$VAR:e` applies zsh's extension modifier. Write
+  `${VAR}:experiments/...` in commands that build `git show` paths.
 - The grant is checked with `sshare -U -u "$WCSS_USER" -A "$WCSS_ACCOUNT" -o RawUsage -n`.
   About 6.3 CPU-hours had been used before the online pilot.
 

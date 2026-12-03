@@ -39,10 +39,12 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(commands, [])
             self.assertEqual(before, {str(path.relative_to(base)): path.read_bytes() for path in base.rglob('*') if path.is_file()})
 
-    def fixture(self,base):
+    def fixture(self,base,scoped=True):
         root=base/'tuning'
         root.mkdir()
         plan=tuning_fixture(base)
+        if not scoped:
+            plan.pop('budget_scope'); plan.pop('budget_scope_sha256')
         (root/'approval.json').write_bytes((base/'approval.json').read_bytes())
         atomic_json(root/'plan.json',plan)
         (root/'plan.sha256').write_text(hashlib.sha256((root/'plan.json').read_bytes()).hexdigest())
@@ -98,6 +100,13 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(event['allocated_cpu_seconds'],0)
             self.assertEqual(event['error_output'],'QOSMaxSubmitJobsPerUserLimit')
             self.assertFalse(any(command[0]=='sbatch' and '--test-only' not in command for command in commands))
+
+    def test_rejection_without_a_budget_scope_records_its_event_in_the_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=self.fixture(Path(temporary),scoped=False)
+            execute,_=self.execute(True)
+            self.assertFalse(resume(root,execute,submission_command)['complete'])
+            self.assertEqual(json.loads((root/'submission-events.jsonl').read_text())['error_output'],'QOSMaxSubmitJobsPerUserLimit')
 
     def test_existing_measurement_artifacts_prevent_duplicate_runs(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -22,6 +22,7 @@ def resume(root, execute, command_builder):
         approval = json.loads((root / 'approval.json').read_text())
         if approval != json.loads((Path(plan['authorization_plan']).parent / plan.get('approval_record', 'approval.json')).read_text()):
             raise ValueError('resumption requires the same explicit approval')
+    events = Path(plan['budget_scope']).parent if 'budget_scope' in plan else root
     ledger = json.loads((root / 'ledger.json').read_text())
     batches = run_batches(plan)
     if len(ledger) > len(batches):
@@ -74,11 +75,11 @@ def resume(root, execute, command_builder):
             tested = execute(command[:1] + ['--test-only'] + command[1:])
         except subprocess.CalledProcessError as error:
             event.update(admitted=False, error_output=error.output, returncode=error.returncode, allocated_cpu_seconds=0)
-            with (Path(plan['budget_scope']).parent / 'submission-events.jsonl').open('a') as stream:
+            with (events / 'submission-events.jsonl').open('a') as stream:
                 stream.write(json.dumps(event) + '\n')
             return dict(complete=False, next_assignment=number, submitted_arrays=len(ledger), error=error.output)
         event.update(admitted=True, test_only=tested)
-        with (Path(plan['budget_scope']).parent / 'admission-decisions.jsonl').open('a') as stream:
+        with (events / 'admission-decisions.jsonl').open('a') as stream:
             stream.write(json.dumps(event) + '\n')
         entry = dict(configuration_id=batch[0][0]['id'], runs=runs, command=command, grant=grant, queue=queue,
                      test_only=tested, balance=state, bound_seconds=bound, submitted_unix=time.time(), array_id=None)

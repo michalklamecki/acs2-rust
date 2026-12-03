@@ -57,7 +57,7 @@ class PlotsTest(unittest.TestCase):
         rows = plots.load_rows([self.temp.name])
         with tempfile.TemporaryDirectory() as out:
             for mode in ['online', 'shadow']:
-                paths = plots.render(rows, mode, out, ['png'], ['cracs_subsumption_blind'], cost=True)
+                paths = plots.render(rows, mode, out, ['png'], ['cracs_subsumption_blind'], cost=True, success=True)
                 self.assertTrue(all(p.exists() for p in paths))
 
 

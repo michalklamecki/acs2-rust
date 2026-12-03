@@ -95,40 +95,50 @@ def draw(axis, curve, color, label, linestyle='-'):
                           color=color, alpha=.12, linewidth=0)
 
 
-def figure(task, rows, mode, entries, cost, plt):
+def validation_success(row):
+    block = (row.get('evaluation_blocks') or {}).get('validation') or {}
+    return block.get('success')
+
+
+def panels(cost, success):
+    chosen = [('size', lambda r: r.get('population_classifiers'), 'rules in population\n(macro, sum over heads)', None),
+              ('knowledge', lambda r: r.get('knowledge'), 'knowledge\n' + BAND, (0, 1.02))]
+    if success:
+        chosen.append(('success', validation_success, 'held-out success\n(validation pairs)', (0, 1.02)))
+    if cost:
+        chosen.append(('cost', cumulative_tests, 'cumulative perception tests\n(training)', 'log'))
+    return chosen
+
+
+def figure(task, rows, mode, entries, cost, plt, success=False):
     families = [f for f in TITLES if any(k[0] == task and k[1] == f for k, _ in rows)]
-    count = 3 if cost else 2
-    fig, axes = plt.subplots(count, len(families), sharex='col', squeeze=False,
-                             figsize=(2.6 * len(families) + .8, 2.2 * count + .6))
+    chosen = panels(cost, success)
+    fig, axes = plt.subplots(len(chosen), len(families), sharex='col', squeeze=False,
+                             figsize=(2.6 * len(families) + .8, 2.2 * len(chosen) + .6))
     mine = [(k, r) for k, r in rows if k[0] == task]
-    size = series(mine, lambda r: r.get('population_classifiers'))
-    knowledge = series(mine, lambda r: r.get('knowledge'))
-    tests = series(mine, cumulative_tests)
+    curves = [series(mine, extract) for _, extract, _, _ in chosen]
     shadow = {label: series(mine, lambda r, l=label: shadow_size(r, l)) for label in entries} if mode == 'shadow' else {}
     for column, family in enumerate(families):
-        top, middle = axes[0][column], axes[1][column]
-        arms = [a for a in ARMS if (task, family, a) in size] if mode == 'online' else ['none']
+        arms = [a for a in ARMS if (task, family, a) in curves[0]] if mode == 'online' else ['none']
         for arm in arms:
             label, color = ARMS[arm] if mode == 'online' else ('actual population', ARMS[arm][1])
-            draw(top, size[(task, family, arm)], color, label)
-            if (task, family, arm) in knowledge:
-                draw(middle, knowledge[(task, family, arm)], color, label)
-            if cost and (task, family, arm) in tests:
-                draw(axes[2][column], tests[(task, family, arm)], color, label)
+            for row, curve in enumerate(curves):
+                if (task, family, arm) in curve:
+                    draw(axes[row][column], curve[(task, family, arm)], color, label)
         for index, label in enumerate(entries if mode == 'shadow' else []):
             if (task, family, 'none') in shadow[label]:
-                draw(top, shadow[label][(task, family, 'none')], SHADOW_COLORS[index % len(SHADOW_COLORS)], SHADOW_LABELS.get(label, label), '--')
+                draw(axes[0][column], shadow[label][(task, family, 'none')], SHADOW_COLORS[index % len(SHADOW_COLORS)], SHADOW_LABELS.get(label, label), '--')
         axes[0][column].set_title(TITLES[family], fontsize=9)
-        top.set_xscale('log')
-        middle.set_ylim(0, 1.02)
-        if cost:
-            axes[2][column].set_yscale('log')
+        axes[0][column].set_xscale('log')
+        for row, (_, _, _, scale) in enumerate(chosen):
+            if scale == 'log':
+                axes[row][column].set_yscale('log')
+            elif scale:
+                axes[row][column].set_ylim(*scale)
         axes[-1][column].set_xlabel('interactions (sum over heads)')
-    axes[0][0].set_ylabel('rules in population\n(macro, sum over heads)')
-    axes[1][0].set_ylabel('knowledge\n' + BAND)
-    if cost:
-        axes[2][0].set_ylabel('cumulative perception tests\n(training)')
-    handles, labels = {}, {}
+    for row, (_, _, ylabel, _) in enumerate(chosen):
+        axes[row][0].set_ylabel(ylabel)
+    handles = {}
     for axis in axes.ravel():
         for handle, label in zip(*axis.get_legend_handles_labels()):
             handles.setdefault(label, handle)
@@ -138,7 +148,7 @@ def figure(task, rows, mode, entries, cost, plt):
     return fig
 
 
-def render(rows, mode, output, formats, entries=SHADOW_ENTRIES, cost=False):
+def render(rows, mode, output, formats, entries=SHADOW_ENTRIES, cost=False, success=False):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -147,7 +157,7 @@ def render(rows, mode, output, formats, entries=SHADOW_ENTRIES, cost=False):
     output.mkdir(parents=True, exist_ok=True)
     written = []
     for task in sorted({key[0] for key, _ in rows}):
-        fig = figure(task, rows, mode, entries, cost, plt)
+        fig = figure(task, rows, mode, entries, cost, plt, success)
         for suffix in formats:
             path = output / f'{mode}_{task}.{suffix}'
             fig.savefig(path, dpi=200)
@@ -163,12 +173,13 @@ def main():
     parser.add_argument('--format', default='png,pdf')
     parser.add_argument('--entries', default=','.join(SHADOW_ENTRIES))
     parser.add_argument('--cost', action='store_true')
+    parser.add_argument('--success', action='store_true')
     parser.add_argument('roots', nargs='+')
     args = parser.parse_args()
     rows = load_rows(args.roots)
     if not rows:
         raise SystemExit('no rows found')
-    for path in render(rows, args.mode, args.out, args.format.split(','), args.entries.split(','), args.cost):
+    for path in render(rows, args.mode, args.out, args.format.split(','), args.entries.split(','), args.cost, args.success):
         print(path)
 
 

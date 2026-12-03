@@ -8,8 +8,8 @@ the next agent must do. Update it whenever the state below changes.
 
 ## What is running now
 
-**Online compaction pilot** (registration `experiments/rule-compaction/online-protocol.json`,
-approval `online-approval.json`, 2026-11-30).
+Nothing. The **online compaction pilot** (registration `experiments/rule-compaction/online-protocol.json`,
+approval `online-approval.json`, 2026-11-30) has finished.
 
 - Seed 42; six mazes of `maze-pairs-v1` (maze4, maze5, maze6, maze7, woods14, mazema), all
   evaluated on the `validation` block; seven agents (acs2, acs2er, acs2her, acs2vcp_k2,
@@ -18,32 +18,52 @@ approval `online-approval.json`, 2026-11-30).
   pruning (A4, `idle_audits` 3). Plain ACS2 has no memory, so it runs the first three only. All
   compaction is periodic every 50,000 interactions, per head for ACS2VCP, with an audit in
   `observe` mode (records, never rejects).
-- 162 runs in six chained arrays of 27, submitted at commit `d3b971f`, binary SHA-256
-  `2eb5bce02e4392c1042fc1cf16f7619562645d9d96490856bed2a3e8c93bb056`.
-- Result root on the cluster: `~/compaction_runs/online-pilot`.
-- Last reading (2026-11-30, evening): 49 of 162 runs had completed, with no failures and no
-  timeouts. The longest had taken 7 min 54 s against array limits of 34 to 72 minutes.
+- 162 runs at commit `d3b971f`, binary SHA-256
+  `2eb5bce02e4392c1042fc1cf16f7619562645d9d96490856bed2a3e8c93bb056`. Every run exited 0 with all
+  rows, and no records were omitted.
+- Cluster root: `~/compaction_runs/online-pilot`. Local copy:
+  `local/rule-compaction/cluster-runs/online-pilot`. Figures:
+  `local/rule-compaction/figures/online_*.{png,pdf}`, drawn with `--success --cost`.
+
+## Online pilot readings (one seed; not claims)
+
+- **Cost:** 6.24 CPU-hours in total. The longest run took 16.5 minutes (maze7); the longest per
+  maze were maze4 7.3, maze5 13.8, maze6 15.6, maze7 16.5, woods14 4.8 and mazema 2.1 minutes.
+  Peak RSS was 16 MiB.
+- **Population and cost** are medians over agents and mazes, relative to `none` at the end.
+  - Blind CRACS: population 0.27, perception tests plus compaction work 0.33.
+  - A2: population 0.38, cost 0.46.
+  - A2+A4: population 0.28, cost 0.38.
+- **Knowledge** is unchanged by every arm (final difference median 0.000, worst -0.022).
+- **Audits** (observe mode).
+  - A2: 469 audits, 0 violations.
+  - Blind CRACS: 178 of 259 audits violated. The largest value change was 413, and up to 29% of
+    greedy actions changed.
+  - A2+A4: 729 of 1038 audits violated, with a value change of up to 1000. Coverage loss was 0
+    in every audit.
+- **Held-out success** (validation block) is where the arms differ.
+  - Blind CRACS lowers it for every agent on all six mazes.
+  - A2 leaves it unchanged for ACS2HER and all ACS2VCP variants (0 or 1 of 6 mazes below -0.01
+    in mean success).
+  - A2 lowers it for plain ACS2 on 5 of 6 mazes; the final point drops by about 0.2. ACS2 has
+    no memory, so its audit is skipped.
+  - ACS2ER is in between, on 3 of 6 mazes.
+- A likely mechanism, not yet tested: knowledge and the values at the moment of reduction are
+  preserved, but the general subsumer keeps learning one reward estimate across every state the
+  removed specific rules covered, so values drift after the reduction. The audit only sees the
+  moment of reduction.
 
 ## Next steps
 
-1. Wait until the queue is empty. Check with `sacct` that every element `COMPLETED`, then pull
-   the root to `local/rule-compaction/cluster-runs/` with rsync, without deletion (see the
-   traps below).
-2. Draw the comparison figures:
-   `uv run --project tools python -B experiments/rule-compaction/plots.py --mode online --out local/rule-compaction/figures local/rule-compaction/cluster-runs/online-pilot`
-   (add `--cost` for cumulative perception tests). Population is on top, knowledge below, on a
-   shared log axis of interactions, as the supervisor asked.
-3. Report the measured cost (CPU time per run, per maze and per agent) beside the registered
-   limits. Note how many reductions fired, how much each arm removed, and the audit's
-   violations. The blind CRACS arm is expected to change values.
-4. Re-register the ten-seed grid (seeds 42-51, `online-grid`, currently
-   `draft_limits_after_pilot`) with limits derived from the measured cost. Run `register.py`,
-   then ask the user to approve the new bytes, by a new hash in `online-approval.json`. The
-   grid at pilot limits would reserve about 1,336 CPU-hours, more than the grant, so the limits
-   must come from the pilot.
-5. Generate removed-rule examples from a full-length run on the cluster, not on the laptop, with
+1. Re-register the ten-seed grid (seeds 42-51, `online-grid`, currently
+   `draft_limits_after_pilot`) with limits from the measured cost above. Run `register.py`,
+   then ask the user to approve the new bytes, by a new hash in `online-approval.json`. Whether
+   to change the arm set in light of the pilot is the user's decision.
+2. Generate removed-rule examples from a full-length run on the cluster, not on the laptop, with
    `acs2-measure/examples/compaction_examples.rs`. Replace the short-run examples in
    `local/rule-compaction/documents/reguly-kompaktowania.md`.
+3. Test the value-drift mechanism behind the ACS2 success drop. One way: an audit at the next
+   checkpoint, not only at the moment of reduction.
 
 Do not write that an arm "plateaus" or "removes little" from a single seed or an early
 checkpoint (`CLAUDE.md`, "The failure mode this project keeps hitting").
@@ -120,9 +140,6 @@ Full gates, clippy, release builds and every experiment run on the cluster.
 - `plots.py` groups seeds by `nominal_step`, because `actual_steps` overshoots each target by
   less than the cap and differs between seeds. It reads the arm from
   `agent_parameters.compaction.operators` in the row.
-- Smoke runs of the five online specifications ran for 600 interactions, so compaction never
-  fired in them. The specifications are only known to be accepted by the binary; the pilot is
-  the first real test.
 - `compaction_examples.rs` has passed `cargo check` only. Clippy and the release gates have not
   run on it.
 - In the example's A4 output, the same evidence sample is audited twice in a row, so rules the

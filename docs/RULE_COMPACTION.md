@@ -179,12 +179,12 @@ Everything below is implemented and tested; what has run on the cluster is liste
 - **Online compaction pilot** (`online-protocol.json`, approved in `online-approval.json` on
   2026-11-30): seed 42, six mazes, seven agents, arms no compaction, blind CRACS, exact mature
   subsumption and mature subsumption then idle pruning, periodic every 50,000 interactions,
-  observed audit; 162 runs submitted into `~/compaction_runs/online-pilot` at commit `d3b971f`.
+  observed audit; 162 runs into `~/compaction_runs/online-pilot` at commit `d3b971f`, all complete. Readings are in `RULE_COMPACTION_HANDOFF.md`.
 
 ### Next step
 
-Collect the online pilot, report its measured cost beside the registered limits, re-register the
-ten-seed grid with limits from that cost and get the user's approval for it. Figures come from
+Re-register the
+ten-seed grid with limits from the pilot's measured cost and get the user's approval for it. Figures come from
 `experiments/rule-compaction/plots.py`; removed-rule examples from
 `acs2-measure/examples/compaction_examples.rs`.
 

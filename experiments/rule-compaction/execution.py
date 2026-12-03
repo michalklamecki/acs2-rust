@@ -16,6 +16,7 @@ PAIR_PROTOCOL = ROOT / 'experiments/maze-baselines/pair-protocol.json'
 EXPERIMENT = 'rule-compaction'
 PILOT_STAGE = 'authorized_cost_pilot'
 GRID_STAGE = 'approved_grid'
+ONLINE_GRID_STAGE = 'registered_pending_approval'
 
 
 def digest_of(content):
@@ -51,7 +52,7 @@ def approved_online_registration(registration_path=None):
         raise ValueError('this is not the online protocol')
     if approval.get('approved') is not True or approval.get('plan_sha256') != digest:
         raise ValueError('the approval record does not carry the hash of the online protocol')
-    if approval.get('phase_cpu_hour_limit') != registration['execution']['pilot']['phase_cpu_hour_limit']:
+    if approval.get('phase_cpu_hour_limit') != registration['execution']['grid']['phase_cpu_hour_limit']:
         raise ValueError('the approval record differs from the registered CPU-hour ceiling')
     return registration, digest
 
@@ -100,30 +101,22 @@ def grid_manifest(registration, digest):
                     grid['pilot_allocation_cpu_seconds'])
 
 
-def online_manifest(registration, digest, stage, section):
-    if section['stage'] != stage:
-        raise ValueError('the online grid limits and ceiling are drafts until re-registered from the pilot')
-    return dict(manifest(registration, digest, stage, section['seeds'], section['concurrency'],
+def online_manifest(registration, digest, section):
+    if section['stage'] != ONLINE_GRID_STAGE:
+        raise ValueError('the online grid is not registered for approval')
+    return dict(manifest(registration, digest, GRID_STAGE, section['seeds'], section['concurrency'],
                          section['pilot_allocation_cpu_seconds'], section['phase_cpu_hour_limit']),
                 measurement=ONLINE_MEASUREMENT, batch_by=registration['execution']['batch_by'],
-                maximum_batch_runs=section['runs_per_array'], approval_record=ONLINE_APPROVAL.name)
-
-
-def online_pilot_manifest(registration, digest):
-    return online_manifest(registration, digest, PILOT_STAGE, registration['execution']['pilot'])
+                maximum_batch_runs=section['maximum_batch_runs'], approval_record=ONLINE_APPROVAL.name)
 
 
 def online_grid_manifest(registration, digest):
-    return online_manifest(registration, digest, GRID_STAGE, registration['execution']['grid'])
+    return online_manifest(registration, digest, registration['execution']['grid'])
 
 
 def authorization_manifest(manifest, registration_path=None):
     stage = manifest.get('stage')
     if manifest.get('measurement') == ONLINE_MEASUREMENT:
-        if stage == PILOT_STAGE:
-            registration, digest = approved_online_registration()
-            verify_inputs(registration)
-            return online_pilot_manifest(registration, digest)
         if stage != GRID_STAGE or registration_path is None:
             raise ValueError('the online measurement grid requires its approved registration')
         registration, digest = approved_online_registration(registration_path)
@@ -144,8 +137,6 @@ def printed_manifest(stage, repository):
     if stage.startswith('online-'):
         registration, digest = approved_online_registration()
         verify_inputs(registration)
-        if stage == 'online-pilot':
-            return online_pilot_manifest(registration, digest)
         path = Path(repository).resolve() / 'experiments' / EXPERIMENT / ONLINE_REGISTRATION.name
         return dict(online_grid_manifest(registration, digest), authorization_plan=str(path),
                     authorization_sha256=digest)
@@ -161,7 +152,7 @@ def main():
     parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--derive-manifest', action='store_true')
-    group.add_argument('--print-manifest', choices=('pilot', 'grid', 'online-pilot', 'online-grid'))
+    group.add_argument('--print-manifest', choices=('pilot', 'grid', 'online-grid'))
     parser.add_argument('--repo', default=str(ROOT))
     arguments = parser.parse_args()
     if arguments.derive_manifest:

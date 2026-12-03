@@ -12,6 +12,7 @@ TITLES = {'acs2': 'ACS2', 'acs2er': 'ACS2ER', 'acs2her': 'ACS2HER', 'acs2vcp_k2'
           'acs2vcp_k4_uniform': 'ACS2VCP k=4 uniform'}
 ARMS = {'none': ('no compaction', '#222222'),
         'cracs_blind': ('CRACS (blind)', '#d55e00'),
+        'cracs_guarded': ('A1 CRACS with value guard', '#cc79a7'),
         'mature_subsumption': ('A2 mature subsumption', '#0072b2'),
         'mature_then_idle': ('A2 + A4 idle pruning', '#009e73')}
 SHADOW_ENTRIES = ['mature_subsumption_exact', 'cracs_subsumption_blind', 'cracs_subsumption_guarded',

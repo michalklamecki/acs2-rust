@@ -1,5 +1,4 @@
 import contextlib
-import copy
 import io
 import json
 import os
@@ -9,14 +8,14 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from execution import (GRID_STAGE, ONLINE_REGISTRATION, PILOT_STAGE, approved_online_registration, authorization_manifest,
-                       online_grid_manifest, online_pilot_manifest, printed_manifest)
+from execution import (GRID_STAGE, ONLINE_REGISTRATION, approved_online_registration, authorization_manifest,
+                       online_grid_manifest, printed_manifest)
 from protocol import EVALUATION_MAZES, ROOT, load, sha256
 
 sys.path.append(str(ROOT / 'experiments/grid'))
 
 import collect
-from agent_names import plain_family
+import execution
 from grid_protocol import atomic_json
 from submit import require_authorization, run_batches, submit
 
@@ -39,7 +38,7 @@ class Approved(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.approval = Path(directory.name) / 'online-approval.json'
         atomic_json(self.approval, dict(approved=True, plan_sha256=sha256(ONLINE_REGISTRATION),
-                                        phase_cpu_hour_limit=DATA['execution']['pilot']['phase_cpu_hour_limit']))
+                                        phase_cpu_hour_limit=DATA['execution']['grid']['phase_cpu_hour_limit']))
         patcher = patch('execution.ONLINE_APPROVAL', self.approval)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -49,32 +48,33 @@ class Approved(unittest.TestCase):
 
 
 class DerivationTests(Approved):
-    def test_the_pilot_is_seed_42_on_six_mazes_one_array_per_maze(self):
-        manifest = online_pilot_manifest(*self.registered())
-        self.assertEqual(manifest['stage'], PILOT_STAGE)
+    def test_the_grid_is_ten_seeds_on_six_mazes_in_three_cost_classes_per_maze(self):
+        manifest = online_grid_manifest(*self.registered())
+        self.assertEqual(manifest['stage'], GRID_STAGE)
         self.assertEqual(manifest['measurement'], 'online_compaction')
-        self.assertEqual(manifest['seeds'], [42])
+        self.assertEqual(manifest['seeds'], list(range(42, 52)))
         self.assertEqual(manifest['batch_by'], 'group')
-        self.assertEqual(manifest['phase_cpu_hour_limit'], DATA['cost']['pilot_cpu_hour_ceiling'])
+        self.assertEqual(manifest['maximum_batch_runs'], 240)
+        self.assertEqual(manifest['phase_cpu_hour_limit'], DATA['cost']['cpu_hour_ceiling'])
         self.assertEqual(manifest['pilot_allocation_cpu_seconds'], 0)
         self.assertEqual(len(manifest['agents']), 14)
         batches = run_batches(manifest)
-        self.assertEqual(len(batches), 6)
-        self.assertEqual([len(batch) for batch in batches], [27] * 6)
-        self.assertEqual([batch[0][0]['registered_id'] for batch in batches], list(EVALUATION_MAZES))
-        self.assertEqual(sum(map(len, batches)), DATA['execution']['pilot']['runs'])
+        self.assertEqual([len(batch) for batch in batches], [50, 50, 240] * 6)
+        self.assertEqual([batch[0][0]['registered_id'] for batch in batches[::3]], list(EVALUATION_MAZES))
+        self.assertEqual(sum(map(len, batches)), DATA['execution']['grid']['runs'])
+        self.assertEqual(sum(map(len, batches)), 2040)
 
     def test_every_configuration_resolves_its_pair_registration_and_its_own_agents(self):
         pairs = {entry['id']: entry for entry in load(ROOT / 'experiments/maze-baselines/pair-protocol.json')['configurations']}
-        manifest = online_pilot_manifest(*self.registered())
+        manifest = online_grid_manifest(*self.registered())
         for configuration in manifest['configurations']:
             self.assertEqual(configuration['registration'], pairs[configuration['registered_id']])
-            self.assertEqual(configuration['id'], f"{configuration['registered_id']}_{configuration['row_arm']}")
+            self.assertTrue(configuration['id'].startswith(f"{configuration['registered_id']}_{configuration['row_arm']}_"))
         identifiers = [entry['id'] for entry in manifest['configurations']]
         self.assertEqual(len(identifiers), len(set(identifiers)))
 
     def test_specification_paths_resolve_the_way_the_node_resolves_them(self):
-        manifest = online_pilot_manifest(*self.registered())
+        manifest = online_grid_manifest(*self.registered())
         for configuration in manifest['configurations']:
             for run, settings in configuration['agent_settings'].items():
                 with self.subTest(configuration=configuration['id'], run=run):
@@ -85,32 +85,22 @@ class DerivationTests(Approved):
                         self.assertEqual(arguments, ['--compaction', str(ROOT / settings['compaction'])])
                         self.assertTrue(Path(arguments[1]).is_file())
 
-    def test_the_grid_is_refused_while_its_limits_are_a_draft(self):
-        registration, digest = self.registered()
+    def test_the_pilot_is_completed_and_no_pilot_manifest_can_be_derived_or_printed(self):
+        self.assertEqual(DATA['execution']['pilot']['stage'], 'completed')
+        self.assertEqual(DATA['execution']['pilot']['commit'], 'd3b971f')
+        with self.assertRaises(SystemExit):
+            with patch('sys.argv', ['execution.py', '--print-manifest', 'online-pilot']), contextlib.redirect_stderr(io.StringIO()):
+                execution.main()
         with self.assertRaises(ValueError):
-            online_grid_manifest(registration, digest)
-        with self.assertRaises(ValueError):
-            printed_manifest('online-grid', ROOT)
-        with self.assertRaises(ValueError):
-            authorization_manifest(dict(stage=GRID_STAGE, measurement='online_compaction'), ONLINE_REGISTRATION)
-        self.assertEqual(registration['execution']['grid']['stage'], 'draft_limits_after_pilot')
+            authorization_manifest(dict(stage='authorized_cost_pilot', measurement='online_compaction'))
 
-    def test_a_re_registered_grid_would_derive_ten_seeds_and_the_pilot_allocation(self):
-        registration, digest = self.registered()
-        registration = copy.deepcopy(registration)
-        registration['execution']['grid'].update(stage=GRID_STAGE, phase_cpu_hour_limit=2000)
-        manifest = online_grid_manifest(registration, digest)
-        self.assertEqual(manifest['seeds'], list(range(42, 52)))
-        self.assertEqual(manifest['pilot_allocation_cpu_seconds'], DATA['cost']['pilot_hard_reservation_minutes'] * 60)
-        self.assertEqual([len(batch) for batch in run_batches(manifest)], [270] * 6)
-
-    def test_the_shared_entry_point_derives_the_pilot_and_refuses_what_is_not_the_online_stage(self):
-        pilot = online_pilot_manifest(*self.registered())
-        with patch('execution.ONLINE_APPROVAL', self.approval):
-            self.assertEqual(authorization_manifest(dict(stage=PILOT_STAGE, measurement='online_compaction')), pilot)
-            self.assertEqual(printed_manifest('online-pilot', '/clone'), pilot)
-            with self.assertRaises(ValueError):
-                authorization_manifest(dict(stage='approved_cost_pilot', measurement='online_compaction'))
+    def test_the_shared_entry_point_derives_the_grid_and_refuses_an_altered_registration(self):
+        grid = printed_manifest('online-grid', ROOT)
+        self.assertEqual(grid['authorization_sha256'], sha256(ONLINE_REGISTRATION))
+        self.assertEqual(authorization_manifest(dict(stage=GRID_STAGE, measurement='online_compaction'), ONLINE_REGISTRATION),
+                         {key: value for key, value in grid.items() if not key.startswith('authorization_')})
+        with self.assertRaises(ValueError):
+            authorization_manifest(dict(stage='approved_cost_pilot', measurement='online_compaction'), ONLINE_REGISTRATION)
         with tempfile.TemporaryDirectory() as temporary:
             altered = Path(temporary) / 'online-protocol.json'
             altered.write_bytes(ONLINE_REGISTRATION.read_bytes() + b' ')
@@ -126,14 +116,14 @@ class ApprovalTests(Approved):
                 with self.assertRaises(ValueError):
                     approved_online_registration()
                 with self.assertRaises(ValueError):
-                    printed_manifest('online-pilot', ROOT)
+                    printed_manifest('online-grid', ROOT)
                 atomic_json(self.approval, dict(approved=True, plan_sha256=sha256(ONLINE_REGISTRATION),
-                                                phase_cpu_hour_limit=DATA['execution']['pilot']['phase_cpu_hour_limit']))
+                                                phase_cpu_hour_limit=DATA['execution']['grid']['phase_cpu_hour_limit']))
 
     def test_a_missing_approval_record_is_refused(self):
         missing = self.approval.with_name('absent.json')
         with patch('execution.ONLINE_APPROVAL', missing), self.assertRaises(ValueError):
-            authorization_manifest(dict(stage=PILOT_STAGE, measurement='online_compaction'))
+            printed_manifest('online-grid', ROOT)
 
     def test_a_changed_specification_file_is_refused(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -143,7 +133,7 @@ class ApprovalTests(Approved):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes((ROOT / arm['specification']).read_bytes() + b' ')
             with patch('execution.ROOT', Path(temporary)), self.assertRaises(ValueError):
-                authorization_manifest(dict(stage=PILOT_STAGE, measurement='online_compaction'))
+                printed_manifest('online-grid', ROOT)
 
 
 class SharedPathTests(Approved):
@@ -157,7 +147,7 @@ class SharedPathTests(Approved):
 
     def scheduler(self, commands):
         header = 'JobID|JobIDRaw|CPUTimeRAW|TotalCPU|AllocCPUS|ElapsedRaw|MaxRSS|State|ExitCode|NodeList|Partition|Start|End\n'
-        identifiers = iter(range(1000, 1010))
+        identifiers = iter(range(1000, 1030))
 
         def execute(command):
             commands.append(command)
@@ -178,49 +168,46 @@ class SharedPathTests(Approved):
         return authorization_manifest(manifest, registration_path)
 
     def test_impostors_are_refused(self):
-        plan = online_pilot_manifest(*self.registered())
+        plan = printed_manifest('online-grid', ROOT)
         with patch('grid_authorization.derive_manifest', side_effect=self.in_process), tempfile.TemporaryDirectory() as temporary:
-            require_authorization(Path(temporary), plan, 'resolved-pilot')
+            require_authorization(Path(temporary), plan, 'unused', self.approval)
             for field, value in (('agents', ['acs2']), ('seeds', [43]), ('phase_cpu_hour_limit', 6),
                                  ('configurations', plan['configurations'][:-1]), ('batch_by', 'configuration'),
-                                 ('unregistered', True)):
+                                 ('maximum_batch_runs', 40), ('unregistered', True)):
                 with self.subTest(field=field), self.assertRaises(ValueError):
-                    require_authorization(Path(temporary), dict(plan, **{field: value}), 'resolved-pilot')
-            changed = copy.deepcopy(plan)
-            changed['configurations'][1]['agent_settings']['acs2_compacting']['compaction_sha256'] = '0' * 64
-            with self.assertRaises(ValueError):
-                require_authorization(Path(temporary), changed, 'resolved-pilot')
+                    require_authorization(Path(temporary), dict(plan, **{field: value}), 'unused', self.approval)
 
-    def test_the_pilot_is_six_chained_arrays_of_27_runs_at_the_array_limits(self):
+    def test_the_grid_is_18_chained_arrays_inside_the_ceiling(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             self.fixtures(base)
-            manifest = base / 'pilot-manifest.json'
-            atomic_json(manifest, printed_manifest('online-pilot', base / 'clone'))
+            manifest = base / 'grid-manifest.json'
+            atomic_json(manifest, printed_manifest('online-grid', ROOT))
             commands = []
             with patch('grid_authorization.derive_manifest', side_effect=self.in_process), \
                     patch('submit.execute', side_effect=self.scheduler(commands)), contextlib.redirect_stdout(io.StringIO()):
-                submit(base / 'pilot', manifest, base / 'clone')
+                submit(base / 'grid', manifest, base / 'clone', self.approval)
             submitted = [command for command in commands if command[0] == 'sbatch' and '--test-only' not in command]
             limits = DATA['cost']['array_limit_minutes']
             self.assertEqual([next(part for part in command if part.startswith('--time=')) for command in submitted],
-                             [f'--time={limits[maze]}' for maze in EVALUATION_MAZES])
-            for command in submitted:
-                self.assertIn('--array=0-26%27', command)
+                             [f'--time={limit}' for limit in limits.values()])
+            self.assertEqual(len(submitted), 18)
+            for command, runs in zip(submitted, DATA['cost']['runs_per_array'].values()):
+                self.assertIn(f'--array=0-{runs - 1}%40', command)
                 self.assertIn('--mem=1024M', command)
                 self.assertIn('--job-name=rule-compaction-online', command)
             self.assertFalse(any(part.startswith('--dependency') for part in submitted[0]))
-            for number in range(1, 6):
+            for number in range(1, 18):
                 self.assertIn(f'--dependency=afterok:{1000 + number - 1}', submitted[number])
-            ledger = json.loads((base / 'pilot/ledger.json').read_text())
-            self.assertEqual(sum(len(entry['runs']) for entry in ledger), 162)
+            ledger = json.loads((base / 'grid/ledger.json').read_text())
+            self.assertEqual(sum(len(entry['runs']) for entry in ledger), 2040)
             reserved = sum(len(entry['runs']) * max(run['limit_seconds'] for run in entry['runs']) for entry in ledger)
-            self.assertEqual(reserved, DATA['cost']['pilot_hard_reservation_cpu_seconds'])
+            self.assertEqual(reserved, DATA['cost']['hard_reservation_cpu_seconds'])
+            self.assertLessEqual(reserved / 3600, DATA['cost']['cpu_hour_ceiling'])
             runs = [(run['configuration_id'], run['agent'], run['seed']) for run in ledger[0]['runs']]
-            self.assertEqual(runs[0], ('maze4_c5_pairs_none', 'acs2', 42))
-            self.assertEqual(runs[-1], ('maze4_c5_pairs_mature_subsumption_idle', 'acs2vcp_k4_uniform_compacting', 42))
-            self.assertEqual({plain_family(agent) for _, agent, _ in runs} - {'acs2'}, {
-                'acs2er', 'acs2her', 'acs2vcp_k2', 'acs2vcp_k4', 'acs2vcp_k2_uniform', 'acs2vcp_k4_uniform'})
+            self.assertEqual(runs[0], ('maze4_c5_pairs_none_acs2vcp_k4', 'acs2vcp_k4', 42))
+            self.assertEqual(runs[-1], ('maze4_c5_pairs_mature_subsumption_idle_acs2vcp_k4',
+                                        'acs2vcp_k4_compacting', 51))
 
 
 if __name__ == '__main__':

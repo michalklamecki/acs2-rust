@@ -40,7 +40,7 @@ def online_approval_problem():
     approval = load(ONLINE_APPROVAL)
     if approval.get('approved') is not True or approval.get('plan_sha256') != sha256(ONLINE):
         return 'online-approval.json does not carry the hash of online-protocol.json'
-    if approval.get('phase_cpu_hour_limit') != load(ONLINE)['execution']['pilot']['phase_cpu_hour_limit']:
+    if approval.get('phase_cpu_hour_limit') != load(ONLINE)['execution']['grid']['phase_cpu_hour_limit']:
         return 'online-approval.json carries another CPU-hour ceiling than online-protocol.json'
     return None
 

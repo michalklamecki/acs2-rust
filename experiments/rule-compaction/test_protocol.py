@@ -1,5 +1,6 @@
 import copy
 import json
+import math
 from pathlib import Path
 import sys
 import unittest
@@ -208,8 +209,11 @@ class OnlineRegistrationTests(unittest.TestCase):
         self.assertEqual(ONLINE_PROTOCOL['split']['block'], 'validation')
         self.assertEqual(ONLINE_PROTOCOL['split']['pilot_seeds'], [42])
         self.assertEqual(ONLINE_PROTOCOL['split']['grid_seeds'], list(range(42, 52)))
-        self.assertEqual(ONLINE_PROTOCOL['execution']['grid']['stage'], 'draft_limits_after_pilot')
-        self.assertIsNone(ONLINE_PROTOCOL['execution']['grid']['phase_cpu_hour_limit'])
+        self.assertEqual(ONLINE_PROTOCOL['execution']['grid']['stage'], 'registered_pending_approval')
+        self.assertEqual(ONLINE_PROTOCOL['execution']['grid']['phase_cpu_hour_limit'], ONLINE_PROTOCOL['cost']['cpu_hour_ceiling'])
+        pilot = ONLINE_PROTOCOL['execution']['pilot']
+        self.assertEqual((pilot['stage'], pilot['commit'], pilot['result_root']), ('completed', 'd3b971f', '~/compaction_runs/online-pilot'))
+        self.assertNotIn('cracs_guarded', pilot['methods'])
 
     def test_the_mazes_are_the_six_pair_configurations_with_dense_targets_on_the_validation_block(self):
         mazes = list(dict.fromkeys(entry['registered_id'] for entry in ONLINE_PROTOCOL['configurations']))
@@ -223,15 +227,24 @@ class OnlineRegistrationTests(unittest.TestCase):
         self.assertEqual({entry['budget_steps'] for entry in ONLINE_PROTOCOL['configurations']
                           if entry['registered_id'] == 'woods14_c18_pairs'}, {4000000})
 
-    def test_there_are_27_runs_per_maze_and_seed_with_acs2_in_three_arms_only(self):
+    def test_there_are_34_runs_per_maze_and_seed_with_acs2_in_four_arms_only(self):
         for maze in EVALUATION_MAZES:
             configurations = [entry for entry in ONLINE_PROTOCOL['configurations'] if entry['registered_id'] == maze]
-            self.assertEqual([entry['row_arm'] for entry in configurations], list(ONLINE_METHODS))
-            self.assertEqual(sum(len(entry['agents']) for entry in configurations), 27)
-            idle = configurations[-1]
-            self.assertNotIn('acs2_compacting', idle['agents'])
-            self.assertEqual(len(idle['agents']), 6)
-        self.assertEqual(len(ONLINE_PROTOCOL['arms']), 27)
+            self.assertEqual([entry['row_arm'] for entry in configurations if entry['batch_group'].endswith('_other')],
+                             list(ONLINE_METHODS))
+            self.assertEqual(sum(len(entry['agents']) for entry in configurations), 34)
+            idle = [entry for entry in configurations if entry['row_arm'] == 'mature_subsumption_idle']
+            self.assertEqual(sum(len(entry['agents']) for entry in idle), 6)
+            self.assertNotIn('acs2_compacting', [agent for entry in idle for agent in entry['agents']])
+        self.assertEqual(len(ONLINE_PROTOCOL['arms']), 34)
+
+    def test_each_maze_has_three_cost_class_groups_of_50_50_and_240_runs(self):
+        runs = ONLINE_PROTOCOL['cost']['runs_per_array']
+        self.assertEqual(len(runs), 18)
+        for maze in EVALUATION_MAZES:
+            self.assertEqual([runs[f'{maze}_{group}'] for group in ('acs2vcp_k4', 'acs2vcp_k2', 'other')], [50, 50, 240])
+        self.assertEqual(ONLINE_PROTOCOL['execution']['grid']['maximum_batch_runs'], 240)
+        self.assertEqual(ONLINE_PROTOCOL['execution']['grid']['runs'], 2040)
 
     def test_plain_names_carry_no_compaction_and_compacting_names_a_pinned_specification(self):
         for configuration in ONLINE_PROTOCOL['configurations']:
@@ -246,10 +259,11 @@ class OnlineRegistrationTests(unittest.TestCase):
                     memory = plain_family(run) != 'acs2'
                     self.assertEqual(Path(settings['compaction']).name,
                                      f"online_{configuration['row_arm']}_periodic" + ('' if memory else '_without_evidence') + '.json')
+                    self.assertEqual(settings['compaction_sha256'], sha256(ROOT / settings['compaction']))
 
     def test_the_specifications_share_one_trigger_and_differ_only_in_the_operators(self):
         specifications = online_specifications()
-        self.assertEqual(len(specifications), 5)
+        self.assertEqual(len(specifications), 7)
         for name, specification in specifications.items():
             with self.subTest(name=name):
                 self.assertEqual(specification['mode'], 'apply')
@@ -262,27 +276,28 @@ class OnlineRegistrationTests(unittest.TestCase):
                 self.assertEqual(specification['audit']['policy'], 'observe' if evidence else 'skip')
         self.assertEqual(specifications['online_cracs_blind_periodic.json']['operators'],
                          [dict(kind='cracs_subsumption', guarded=False)])
+        for name in ('online_cracs_guarded_periodic.json', 'online_cracs_guarded_periodic_without_evidence.json'):
+            self.assertEqual(specifications[name]['operators'], [dict(kind='cracs_subsumption', guarded=True)])
         self.assertEqual(specifications['online_mature_subsumption_periodic.json']['operators'],
                          [dict(kind='mature_subsumption', guarded=True)])
         idle = specifications['online_mature_subsumption_idle_periodic.json']
         self.assertEqual(idle['operators'][1], dict(kind='idle_pruning', min_experience=5))
         self.assertEqual(idle['strength']['idle_audits'], 3)
 
-    def test_limits_follow_the_archived_rule_and_the_pilot_reservation_is_runs_times_array_limit(self):
+    def test_limits_follow_the_measured_pilot_rule_and_the_reservation_is_runs_times_array_limit(self):
         cost = ONLINE_PROTOCOL['cost']
         for configuration in ONLINE_PROTOCOL['configurations']:
             for run, limit in configuration['limits_minutes'].items():
-                archived = cost['archived_limit_minutes'][configuration['registered_id']][plain_family(run)]
-                self.assertEqual(limit, max(2 * archived, archived + 30))
-                self.assertLessEqual(limit, cost['array_limit_minutes'][configuration['registered_id']])
-        self.assertEqual(cost['pilot_hard_reservation_minutes'], 27 * sum(cost['array_limit_minutes'].values()))
-        self.assertEqual(cost['pilot_runs'], 162)
-        self.assertEqual(cost['pilot_cpu_hour_ceiling'], -(-cost['pilot_hard_reservation_minutes'] // 60))
-        self.assertEqual(ONLINE_PROTOCOL['execution']['grid']['runs'], 1620)
-        self.assertEqual(ONLINE_PROTOCOL['execution']['grid']['pilot_allocation_cpu_seconds'],
-                         cost['pilot_hard_reservation_minutes'] * 60)
-
-
+                measured = cost['pilot_max_cpu_minutes'][configuration['registered_id']][plain_family(run)]
+                self.assertEqual(limit, math.ceil(round(max(2 * measured, measured + 5), 6)))
+                self.assertLessEqual(limit, cost['array_limit_minutes'][configuration['batch_group']])
+        self.assertEqual(cost['hard_reservation_minutes'],
+                         sum(cost['runs_per_array'][group] * limit for group, limit in cost['array_limit_minutes'].items()))
+        self.assertEqual(cost['hard_reservation_minutes'], 23200)
+        self.assertEqual(cost['cpu_hour_ceiling'], 387)
+        self.assertEqual(cost['cpu_hour_ceiling'], -(-cost['hard_reservation_minutes'] // 60))
+        self.assertEqual(ONLINE_PROTOCOL['execution']['grid']['pilot_allocation_cpu_seconds'], 0)
+        self.assertEqual(cost['expected_cpu_hours'], 78.6)
 
 
 if __name__ == '__main__':

@@ -1,8 +1,8 @@
 {
   "approved": true,
-  "plan_sha256": "9ef5bbf5b9e4012590e8747dddac9f5049f57e152a6d72578803e0598cf3bb3a",
-  "confirmed_on": "2026-11-30",
-  "phase_cpu_hour_limit": 134,
-  "scope": "online_compaction_pilot",
-  "note": "The user approved the seed-42 cost pilot of the online compaction measurement: six mazes, seven agents, four arms (three for plain ACS2), 162 runs, at a hard reservation ceiling of 134 CPU-hours. The ten-seed grid needs a separate approval after its limits are re-registered from the pilot's measured cost."
+  "plan_sha256": "cdd27374da60cb4e33a5d3bff2271d773414dc3875766a2600957089d9879541",
+  "confirmed_on": "2026-12-03",
+  "phase_cpu_hour_limit": 387,
+  "scope": "online_compaction_grid",
+  "note": "The user approved the ten-seed online compaction grid (seeds 42-51, six mazes, seven agents, arms none, blind CRACS, guarded CRACS, mature subsumption, mature subsumption then idle pruning; 2040 runs) at limits derived from the completed seed-42 pilot. The pilot was approved on 2026-11-30 under the previous registration bytes and has finished."
 }

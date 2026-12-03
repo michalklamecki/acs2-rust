@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -41,9 +42,32 @@ ONLINE_TARGETS = (1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000,
 ONLINE_INTERVAL = 50_000
 ONLINE_MAX_RECORDS = 1000
 ONLINE_PILOT_CONCURRENCY = 27
+ONLINE_MAXIMUM_BATCH_RUNS = 240
+ONLINE_PILOT_COMMIT = 'd3b971f'
+ONLINE_PILOT_ROOT = '~/compaction_runs/online-pilot'
+ONLINE_PILOT_RUNS = 162
+ONLINE_PILOT_CPU_HOURS = 6.24
+ONLINE_LIMIT_FACTOR = 2
+ONLINE_LIMIT_MARGIN_MINUTES = 5
+ONLINE_GROUPS = (('acs2vcp_k4', ('acs2vcp_k4',)), ('acs2vcp_k2', ('acs2vcp_k2',)),
+                 ('other', ('acs2', 'acs2er', 'acs2her', 'acs2vcp_k2_uniform', 'acs2vcp_k4_uniform')))
+PILOT_MAX_CPU_MINUTES = {
+    'maze4_c5_pairs': dict(acs2=0.34, acs2er=1.70, acs2her=1.75, acs2vcp_k2=3.45, acs2vcp_k4=7.28,
+                           acs2vcp_k2_uniform=2.68, acs2vcp_k4_uniform=2.86),
+    'maze5_c8_pairs': dict(acs2=0.73, acs2er=2.41, acs2her=2.92, acs2vcp_k2=7.28, acs2vcp_k4=13.81,
+                           acs2vcp_k2_uniform=4.13, acs2vcp_k4_uniform=5.37),
+    'maze6_c10_pairs': dict(acs2=0.79, acs2er=3.00, acs2her=3.93, acs2vcp_k2=8.73, acs2vcp_k4=15.64,
+                            acs2vcp_k2_uniform=4.33, acs2vcp_k4_uniform=5.34),
+    'maze7_c10_pairs': dict(acs2=0.73, acs2er=2.99, acs2her=3.99, acs2vcp_k2=7.91, acs2vcp_k4=16.53,
+                            acs2vcp_k2_uniform=4.75, acs2vcp_k4_uniform=5.80),
+    'mazema_c9_pairs': dict(acs2=0.13, acs2er=0.38, acs2her=0.64, acs2vcp_k2=1.08, acs2vcp_k4=2.11,
+                            acs2vcp_k2_uniform=0.65, acs2vcp_k4_uniform=0.88),
+    'woods14_c18_pairs': dict(acs2=0.24, acs2er=0.96, acs2her=1.00, acs2vcp_k2=2.27, acs2vcp_k4=4.83,
+                              acs2vcp_k2_uniform=1.44, acs2vcp_k4_uniform=1.45),
+}
 ONLINE_GRID_CONCURRENCY = 40
-ONLINE_PILOT_STAGE = 'authorized_cost_pilot'
-ONLINE_GRID_DRAFT = 'draft_limits_after_pilot'
+ONLINE_PILOT_STAGE = 'completed'
+ONLINE_GRID_STAGE = 'registered_pending_approval'
 VCP_DIAGNOSTICS = 'evaluation_disagreement'
 
 EXPERIMENT_DIRECTORY = 'experiments/rule-compaction'
@@ -349,6 +373,7 @@ def intervention_draft():
 ONLINE_METHODS = {
     'none': None,
     'cracs_blind': dict(operators=[dict(kind='cracs_subsumption', guarded=False)], idle_audits=1),
+    'cracs_guarded': dict(operators=[dict(kind='cracs_subsumption', guarded=True)], idle_audits=1),
     'mature_subsumption': dict(operators=[dict(kind='mature_subsumption', guarded=True)], idle_audits=1),
     'mature_subsumption_idle': dict(operators=[dict(kind='mature_subsumption', guarded=True),
                                                dict(kind='idle_pruning', min_experience=5)], idle_audits=3),
@@ -425,28 +450,38 @@ def online_targets(budget):
     return targets
 
 
+def online_limit_minutes(pilot_max):
+    return math.ceil(round(max(ONLINE_LIMIT_FACTOR * pilot_max, pilot_max + ONLINE_LIMIT_MARGIN_MINUTES), 6))
+
+
+def online_limits():
+    return {maze: {agent: online_limit_minutes(value) for agent, value in agents.items()}
+            for maze, agents in PILOT_MAX_CPU_MINUTES.items()}
+
+
 def online_configurations(limits):
     arms = online_arms()
     result = []
     for maze in maze_configurations(EVALUATION_MAZES, ['validation']):
-        for method in ONLINE_METHODS:
-            chosen = [arm for arm in arms if arm['method'] == method]
-            settings = {}
-            for arm in chosen:
-                setting = {}
-                if method != 'none':
-                    setting = dict(compaction=arm['specification'], compaction_sha256=arm['specification_sha256'])
-                if arm.get('temperature'):
-                    setting['temperature'] = arm['temperature']
-                settings[arm['run_name']] = setting
-            configuration = dict(maze, id=f"{maze['id']}_{method}", registered_id=maze['id'],
-                                 batch_group=maze['id'], row_arm=method,
-                                 agents=[arm['run_name'] for arm in chosen],
-                                 targets=online_targets(maze['budget_steps']))
-            configuration['agent_settings'] = settings
-            configuration['limits_minutes'] = {arm['run_name']: limits[maze['id']][arm['agent']] for arm in chosen}
-            configuration['vcp_diagnostics'] = VCP_DIAGNOSTICS
-            result.append(configuration)
+        for group, members in ONLINE_GROUPS:
+            for method in ONLINE_METHODS:
+                chosen = [arm for arm in arms if arm['method'] == method and arm['agent'] in members]
+                settings = {}
+                for arm in chosen:
+                    setting = {}
+                    if method != 'none':
+                        setting = dict(compaction=arm['specification'], compaction_sha256=arm['specification_sha256'])
+                    if arm.get('temperature'):
+                        setting['temperature'] = arm['temperature']
+                    settings[arm['run_name']] = setting
+                configuration = dict(maze, id=f"{maze['id']}_{method}_{group}", registered_id=maze['id'],
+                                     batch_group=f"{maze['id']}_{group}", row_arm=method,
+                                     agents=[arm['run_name'] for arm in chosen],
+                                     targets=online_targets(maze['budget_steps']))
+                configuration['agent_settings'] = settings
+                configuration['limits_minutes'] = {arm['run_name']: limits[maze['id']][arm['agent']] for arm in chosen}
+                configuration['vcp_diagnostics'] = VCP_DIAGNOSTICS
+                result.append(configuration)
     return result
 
 
@@ -459,36 +494,34 @@ def online_array_limits(configurations):
 
 
 def online_runs_per_array(configurations, seeds):
-    first = configurations[0]['batch_group']
-    return sum(len(configuration['agents']) for configuration in configurations
-               if configuration['batch_group'] == first) * len(seeds)
+    runs = {}
+    for configuration in configurations:
+        group = configuration['batch_group']
+        runs[group] = runs.get(group, 0) + len(configuration['agents']) * len(seeds)
+    return runs
 
 
 def online_cost(configurations):
     array = online_array_limits(configurations)
-    pilot_runs = online_runs_per_array(configurations, ONLINE_PILOT_SEEDS)
-    grid_runs = online_runs_per_array(configurations, ONLINE_GRID_SEEDS)
-    pilot = pilot_runs * sum(array.values())
-    grid = grid_runs * sum(array.values())
+    runs = online_runs_per_array(configurations, ONLINE_GRID_SEEDS)
+    minutes = sum(runs[group] * limit for group, limit in array.items())
+    grid_runs = sum(runs.values())
+    expected = round(ONLINE_PILOT_CPU_HOURS * grid_runs / ONLINE_PILOT_RUNS, 1)
     return dict(
-        limit_rule=f'registered limit = max({LIMIT_FACTOR} x archived limit, archived limit + {LIMIT_MARGIN_MINUTES} minutes), by the plain agent and maze; a compacting run name takes the limit of its plain agent',
-        limit_source='hard limits of the archived registrations of the same agents on the same mazes: maze-baselines/grid-plan.json, her-variants/plan.json (her_full), value-consistency/plan-draft.json',
-        archived_limit_minutes=archived_limit_minutes(EVALUATION_MAZES),
+        limit_rule=f'limit_minutes(maze, agent) = ceil(max({ONLINE_LIMIT_FACTOR} x pilot_max, pilot_max + {ONLINE_LIMIT_MARGIN_MINUTES})) from the measured pilot CPU minutes, applied to every arm of that agent; a compacting run name takes the limit of its plain agent',
+        limit_source='seed-42 online pilot, user plus system CPU minutes of each run (completion.json), the maximum over the pilot arms, per maze and plain agent, rounded to two decimals',
+        pilot_max_cpu_minutes=PILOT_MAX_CPU_MINUTES,
+        limit_minutes=online_limits(),
         array_limit_minutes=array,
-        runs_per_pilot_array=pilot_runs,
-        pilot_runs=pilot_runs * len(array),
-        pilot_hard_reservation_minutes=pilot,
-        pilot_hard_reservation_cpu_hours=round(pilot / 60, 2),
-        pilot_hard_reservation_cpu_seconds=pilot * 60,
-        pilot_cpu_hour_ceiling=-(-pilot // 60),
-        hard_reservation_arithmetic='An array element is reserved at the largest limit of its array. One array per maze holds every arm and agent of that maze; the reservation is runs per array x the maze array limit, summed over mazes.',
-        grid_draft=dict(
-            status='draft; the limits and the ceiling are re-registered from the measured pilot cost and the grid is not printable until then',
-            runs_per_array=grid_runs,
-            runs=grid_runs * len(array),
-            hard_reservation_minutes_at_pilot_limits=grid,
-            hard_reservation_cpu_hours_at_pilot_limits=round(grid / 60, 2),
-        ),
+        runs_per_array=runs,
+        grid_runs=grid_runs,
+        hard_reservation_minutes=minutes,
+        hard_reservation_cpu_seconds=minutes * 60,
+        hard_reservation_cpu_hours=round(minutes / 60, 2),
+        cpu_hour_ceiling=-(-minutes // 60),
+        hard_reservation_arithmetic='An array element is reserved at the largest limit of its array. One array per maze and cost class (acs2vcp_k4, acs2vcp_k2, other) holds every arm of those agents for ten seeds; the reservation is runs per array x the array limit, summed over arrays. The pilot is already in the grant usage, so the grid carries no pilot allocation.',
+        expected_cpu_hours=expected,
+        expected_cpu_hours_note=f'information only: the pilot used {ONLINE_PILOT_CPU_HOURS} CPU-hours for {ONLINE_PILOT_RUNS} runs, scaled to {grid_runs} runs',
     )
 
 
@@ -500,29 +533,29 @@ def online_execution(cost):
         job_name=ONLINE_JOB_NAME,
         first_row_timeout_seconds=FIRST_ROW_TIMEOUT_SECONDS,
         batch_by='group',
-        pilot=dict(stage=ONLINE_PILOT_STAGE, seeds=list(ONLINE_PILOT_SEEDS), concurrency=ONLINE_PILOT_CONCURRENCY,
-                   runs=cost['pilot_runs'], runs_per_array=cost['runs_per_pilot_array'],
-                   pilot_allocation_cpu_seconds=0, phase_cpu_hour_limit=cost['pilot_cpu_hour_ceiling']),
-        grid=dict(stage=ONLINE_GRID_DRAFT, seeds=list(ONLINE_GRID_SEEDS), concurrency=ONLINE_GRID_CONCURRENCY,
-                  runs=cost['grid_draft']['runs'], runs_per_array=cost['grid_draft']['runs_per_array'],
-                  pilot_allocation_cpu_seconds=cost['pilot_hard_reservation_cpu_seconds'],
-                  phase_cpu_hour_limit=None),
+        pilot=dict(stage=ONLINE_PILOT_STAGE, seeds=list(ONLINE_PILOT_SEEDS), runs=ONLINE_PILOT_RUNS,
+                   methods=[method for method in ONLINE_METHODS if method != 'cracs_guarded'],
+                   result_root=ONLINE_PILOT_ROOT, commit=ONLINE_PILOT_COMMIT,
+                   readings='RULE_COMPACTION_HANDOFF.md'),
+        grid=dict(stage=ONLINE_GRID_STAGE, seeds=list(ONLINE_GRID_SEEDS), concurrency=ONLINE_GRID_CONCURRENCY,
+                  runs=cost['grid_runs'], maximum_batch_runs=ONLINE_MAXIMUM_BATCH_RUNS,
+                  pilot_allocation_cpu_seconds=0, phase_cpu_hour_limit=cost['cpu_hour_ceiling']),
     )
 
 
 def online_protocol():
     arms = online_arms()
-    configurations = online_configurations(registered_limit_minutes(EVALUATION_MAZES))
+    configurations = online_configurations(online_limits())
     cost = online_cost(configurations)
     return dict(
         schema=1,
         stage='registered_pending_approval',
         approved=False,
         approval=dict(record='online-approval.json',
-                      note='The user approves this file by hash in online-approval.json; execution.py refuses to print or derive the online manifests without a matching record. The grid is a draft until its limits and ceiling are re-registered from the pilot.'),
+                      note='The user approves this file by hash in online-approval.json; execution.py refuses to print or derive the online manifests without a matching record. The seed-42 pilot is completed; the ten-seed grid is approved against its own ceiling.'),
         experiment='rule-compaction',
         measurement=ONLINE_MEASUREMENT,
-        purpose='Apply compaction during learning, on a fixed periodic trigger, with the literature CRACS subsumption and two mature-subsumption variants, and compare each against the same agent without compaction on the same seeds: population size, matching cost including compaction work, knowledge and held-out success along the whole learning curve.',
+        purpose='Apply compaction during learning, on a fixed periodic trigger, with the literature CRACS subsumption (blind and guarded) and two mature-subsumption variants, and compare each against the same agent without compaction on the same seeds: population size, matching cost including compaction work, knowledge and held-out success along the whole learning curve.',
         protocol=PROTOCOL_ID,
         pair_protocol_sha256=sha256(PAIR_PROTOCOL),
         split=dict(mazes=list(EVALUATION_MAZES), block='validation',
@@ -535,6 +568,7 @@ def online_protocol():
         methods=dict(
             none='the plain run name without a compaction flag; the reference, including the baseline ACS2VCP',
             cracs_blind='CRACS subsumption without a guard, the literature method applied online',
+            cracs_guarded='A1: CRACS subsumption with the value guard; added in the grid, not in the pilot',
             mature_subsumption='guarded subsumption of mature rules, exact values',
             mature_subsumption_idle='guarded mature subsumption followed by idle pruning (min_experience 5, three idle audits); not for plain ACS2, which keeps no memory',
         ),
@@ -545,9 +579,8 @@ def online_protocol():
         cost=cost,
         execution=online_execution(cost),
         before_cluster_use=[
-            'The user approves this registration (online-approval.json carrying its SHA-256).',
-            'Check the grant: sshare -U -u "$WCSS_USER" -A "$WCSS_ACCOUNT" -o RawUsage -n against WCSS_GRANT_CPU_HOURS, plus the queue commitment.',
-            'Submit the seed-42 pilot, one array per maze, from this line\'s own clone; wait for all runs and report the measured cost beside the limits.',
-            'Re-register the grid limits and ceiling from the measured pilot cost, then have the user approve the grid.',
+            'The user approves this registration (online-approval.json carrying its SHA-256 and the grid ceiling).',
+            'Check the grant: sshare -U -u "$WCSS_USER" -A "$WCSS_ACCOUNT" -o RawUsage -n against WCSS_GRANT_CPU_HOURS, plus the queue commitment; used plus queued reservations plus the grid reservation must fit the grant.',
+            'Submit the ten-seed grid, 18 chained arrays (six mazes x three cost classes), from this line\'s own clone.',
         ],
     )

@@ -1,7 +1,7 @@
 import argparse
 import sys
 
-from protocol import (HERE, dump, intervention_draft, intervention_specifications, load, online_protocol,
+from protocol import (HERE, dump, evaluation_protocol, intervention_draft, intervention_specifications, load, online_protocol,
                       online_specifications, sha256, shadow_protocol)
 
 SHADOW = HERE / 'shadow-protocol.json'
@@ -9,6 +9,8 @@ INTERVENTION = HERE / 'intervention-draft.json'
 APPROVAL = HERE / 'approval.json'
 ONLINE = HERE / 'online-protocol.json'
 ONLINE_APPROVAL = HERE / 'online-approval.json'
+EVALUATION = HERE / 'evaluation-protocol.json'
+EVALUATION_APPROVAL = HERE / 'evaluation-approval.json'
 
 
 def outputs():
@@ -19,6 +21,7 @@ def outputs():
                    for name, value in online_specifications().items()})
     result[SHADOW] = dump(shadow_protocol())
     result[ONLINE] = dump(online_protocol())
+    result[EVALUATION] = dump(evaluation_protocol())
     return result
 
 
@@ -45,6 +48,17 @@ def online_approval_problem():
     return None
 
 
+def evaluation_approval_problem():
+    if not EVALUATION_APPROVAL.exists():
+        return None
+    approval = load(EVALUATION_APPROVAL)
+    if approval.get('approved') is not True or approval.get('plan_sha256') != sha256(EVALUATION):
+        return 'evaluation-approval.json does not carry the hash of evaluation-protocol.json'
+    if approval.get('phase_cpu_hour_limit') != load(EVALUATION)['execution']['phase_cpu_hour_limit']:
+        return 'evaluation-approval.json carries another CPU-hour ceiling than evaluation-protocol.json'
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--check', action='store_true')
@@ -59,7 +73,7 @@ def main():
     if stale:
         sys.exit('registration differs from its generator: ' + ', '.join(stale))
     if arguments.check:
-        problem = approval_problem() or online_approval_problem()
+        problem = approval_problem() or online_approval_problem() or evaluation_approval_problem()
         if problem:
             sys.exit(problem)
 

@@ -69,6 +69,24 @@ ONLINE_GRID_CONCURRENCY = 40
 ONLINE_PILOT_STAGE = 'completed'
 ONLINE_GRID_STAGE = 'registered_pending_approval'
 VCP_DIAGNOSTICS = 'evaluation_disagreement'
+EVALUATION_MEASUREMENT = 'online_compaction_evaluation'
+EVALUATION_JOB_NAME = 'rule-compaction-evaluation'
+EVALUATION_BLOCKS = ('training', 'validation', 'test')
+EVALUATION_PART_SEEDS = tuple(EVALUATION_SEEDS[index:index + 5] for index in range(0, len(EVALUATION_SEEDS), 5))
+EVALUATION_CONCURRENCY = 40
+EVALUATION_MAXIMUM_BATCH_RUNS = 40
+ONLINE_GRID_ROOT = '~/compaction_runs/online-grid'
+ONLINE_GRID_COMMIT = 'cde006c'
+ONLINE_GRID_RUNS = 2040
+ONLINE_GRID_CPU_HOURS = 76.36
+GRID_MAX_CPU_MINUTES = {
+    'maze4_c5_pairs': dict(acs2=0.54, acs2er=1.96, acs2her=2.15, acs2vcp_k2=5.43, acs2vcp_k4=8.91, acs2vcp_k2_uniform=3.44, acs2vcp_k4_uniform=3.33),
+    'maze5_c8_pairs': dict(acs2=0.76, acs2er=3.25, acs2her=3.78, acs2vcp_k2=8.21, acs2vcp_k4=14.46, acs2vcp_k2_uniform=5.22, acs2vcp_k4_uniform=5.74),
+    'maze6_c10_pairs': dict(acs2=0.90, acs2er=3.72, acs2her=4.45, acs2vcp_k2=8.88, acs2vcp_k4=16.19, acs2vcp_k2_uniform=5.32, acs2vcp_k4_uniform=5.93),
+    'maze7_c10_pairs': dict(acs2=0.97, acs2er=4.12, acs2her=4.41, acs2vcp_k2=9.99, acs2vcp_k4=17.26, acs2vcp_k2_uniform=5.22, acs2vcp_k4_uniform=6.84),
+    'mazema_c9_pairs': dict(acs2=0.13, acs2er=0.54, acs2her=0.66, acs2vcp_k2=1.20, acs2vcp_k4=2.20, acs2vcp_k2_uniform=0.78, acs2vcp_k4_uniform=0.89),
+    'woods14_c18_pairs': dict(acs2=0.27, acs2er=1.11, acs2her=1.26, acs2vcp_k2=2.38, acs2vcp_k4=5.02, acs2vcp_k2_uniform=1.47, acs2vcp_k4_uniform=1.54),
+}
 
 EXPERIMENT_DIRECTORY = 'experiments/rule-compaction'
 SHADOW_WITH_EVIDENCE = EXPERIMENT_DIRECTORY + '/specifications/shadow_all_operators.json'
@@ -454,18 +472,20 @@ def online_limit_minutes(pilot_max):
     return math.ceil(round(max(ONLINE_LIMIT_FACTOR * pilot_max, pilot_max + ONLINE_LIMIT_MARGIN_MINUTES), 6))
 
 
-def online_limits():
+def online_limits(measured=PILOT_MAX_CPU_MINUTES):
     return {maze: {agent: online_limit_minutes(value) for agent, value in agents.items()}
-            for maze, agents in PILOT_MAX_CPU_MINUTES.items()}
+            for maze, agents in measured.items()}
 
 
-def online_configurations(limits):
+def online_configurations(limits, blocks=('validation',), groups=ONLINE_GROUPS):
     arms = online_arms()
     result = []
-    for maze in maze_configurations(EVALUATION_MAZES, ['validation']):
-        for group, members in ONLINE_GROUPS:
+    for maze in maze_configurations(EVALUATION_MAZES, list(blocks)):
+        for group, members in groups:
             for method in ONLINE_METHODS:
                 chosen = [arm for arm in arms if arm['method'] == method and arm['agent'] in members]
+                if not chosen:
+                    continue
                 settings = {}
                 for arm in chosen:
                     setting = {}
@@ -582,5 +602,79 @@ def online_protocol():
             'The user approves this registration (online-approval.json carrying its SHA-256 and the grid ceiling).',
             'Check the grant: sshare -U -u "$WCSS_USER" -A "$WCSS_ACCOUNT" -o RawUsage -n against WCSS_GRANT_CPU_HOURS, plus the queue commitment; used plus queued reservations plus the grid reservation must fit the grant.',
             'Submit the ten-seed grid, 18 chained arrays (six mazes x three cost classes), from this line\'s own clone.',
+        ],
+    )
+
+
+def evaluation_groups():
+    return tuple((arm['run_name'], (arm['run_name'],)) for arm in SHADOW_ARMS)
+
+
+def evaluation_cost(configurations):
+    array = online_array_limits(configurations)
+    runs = online_runs_per_array(configurations, EVALUATION_PART_SEEDS[0])
+    minutes = sum(runs[group] * limit for group, limit in array.items())
+    part_runs = sum(runs.values())
+    total_runs = part_runs * len(EVALUATION_PART_SEEDS)
+    return dict(
+        limit_rule=f'limit_minutes(maze, agent) = ceil(max({ONLINE_LIMIT_FACTOR} x grid_max, grid_max + {ONLINE_LIMIT_MARGIN_MINUTES})), the online rule applied to the ten-seed grid instead of the one-seed pilot',
+        limit_source=f'online grid at {ONLINE_GRID_COMMIT}, user plus system CPU minutes of each run (completion.json), the maximum over its ten seeds and five arms, per maze and plain agent, rounded to two decimals; evaluation takes about 0.2% of a run, so evaluating all three blocks instead of one leaves it unchanged',
+        grid_max_cpu_minutes=GRID_MAX_CPU_MINUTES,
+        limit_minutes=online_limits(GRID_MAX_CPU_MINUTES),
+        array_limit_minutes=array,
+        runs_per_array_per_part=runs,
+        parts=len(EVALUATION_PART_SEEDS),
+        part_runs=part_runs,
+        runs=total_runs,
+        part_hard_reservation_minutes=minutes,
+        part_hard_reservation_cpu_hours=round(minutes / 60, 2),
+        part_cpu_hour_ceiling=-(-minutes // 60),
+        total_hard_reservation_cpu_hours=round(minutes * len(EVALUATION_PART_SEEDS) / 60, 2),
+        hard_reservation_arithmetic='One array per maze and agent holds the five arms (four for plain ACS2) for the five seeds of a part, so every element is reserved at its own agent limit. Each part is a separate result root submitted when the grant can cover its whole reservation; the four parts together reserve more than the grant has left, but never at once.',
+        expected_cpu_hours=round(ONLINE_GRID_CPU_HOURS * total_runs / ONLINE_GRID_RUNS, 1),
+        expected_cpu_hours_note=f'information only: the grid used {ONLINE_GRID_CPU_HOURS} CPU-hours for {ONLINE_GRID_RUNS} runs, scaled to {total_runs} runs',
+    )
+
+
+def evaluation_protocol():
+    configurations = online_configurations(online_limits(GRID_MAX_CPU_MINUTES), EVALUATION_BLOCKS, evaluation_groups())
+    cost = evaluation_cost(configurations)
+    online = online_protocol()
+    parts = [dict(stage=ONLINE_GRID_STAGE, part=number, seeds=list(seeds), concurrency=EVALUATION_CONCURRENCY,
+                  runs=cost['part_runs'], maximum_batch_runs=EVALUATION_MAXIMUM_BATCH_RUNS,
+                  pilot_allocation_cpu_seconds=0, phase_cpu_hour_limit=cost['part_cpu_hour_ceiling'],
+                  result_root=f'~/compaction_runs/evaluation-part-{number}')
+             for number, seeds in enumerate(EVALUATION_PART_SEEDS, start=1)]
+    return dict(
+        schema=1,
+        stage='registered_pending_approval',
+        approved=False,
+        approval=dict(record='evaluation-approval.json',
+                      note='The user approves this file by hash in evaluation-approval.json; execution.py refuses to print or derive the evaluation manifests without a matching record. The ceiling in the record is the reservation of one part.'),
+        experiment='rule-compaction',
+        measurement=EVALUATION_MEASUREMENT,
+        purpose='The final comparison of the registered split: the arms, trigger and specifications of the online grid, unchanged, on the untouched test block and seeds 42-61, to confirm or reject the validation readings of the grid.',
+        protocol=PROTOCOL_ID,
+        pair_protocol_sha256=sha256(PAIR_PROTOCOL),
+        split=dict(mazes=list(EVALUATION_MAZES), claim_mazes=list(UNTOUCHED_BY_TUNING), block='test',
+                   evaluated_blocks=list(EVALUATION_BLOCKS), seeds=list(EVALUATION_SEEDS),
+                   note='acs2-measure evaluates every block when no restriction is given; the claims read the test block on the mazes untouched by tuning, and the other blocks are diagnostics. Evaluation is read-only, so the test block does not change learning.'),
+        success_measures=SUCCESS_MEASURES,
+        trigger=online['trigger'],
+        arms=online['arms'],
+        methods=online['methods'],
+        source=dict(grid_root=ONLINE_GRID_ROOT, grid_commit=ONLINE_GRID_COMMIT, readings='RULE_COMPACTION_HANDOFF.md'),
+        row_labels=online['row_labels'],
+        audit_note=online['audit_note'],
+        command_template='acs2-measure --task TASK --cap CAP --pool full --encoding coordinates --protocol maze-pairs-v1 --agents RUN_NAME [--vcp-temperature 24] [--compaction SPECIFICATION] --seeds SEED --targets TARGETS --out OUT',
+        configurations=configurations,
+        cost=cost,
+        execution=dict(partition=PARTITION, cpu_model=CPU_MODEL, memory_mib=MEMORY_MIB, job_name=EVALUATION_JOB_NAME,
+                       first_row_timeout_seconds=FIRST_ROW_TIMEOUT_SECONDS, batch_by='group',
+                       phase_cpu_hour_limit=cost['part_cpu_hour_ceiling'], parts=parts),
+        before_cluster_use=[
+            'The user approves this registration (evaluation-approval.json carrying its SHA-256 and the part ceiling).',
+            'Check the grant before each part: used plus queued reservations plus the part reservation must fit the grant.',
+            'Submit the parts in order, each to its own result root, from this line\'s own clone.',
         ],
     )

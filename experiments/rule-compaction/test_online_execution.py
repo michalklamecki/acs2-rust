@@ -147,7 +147,7 @@ class SharedPathTests(Approved):
 
     def scheduler(self, commands):
         header = 'JobID|JobIDRaw|CPUTimeRAW|TotalCPU|AllocCPUS|ElapsedRaw|MaxRSS|State|ExitCode|NodeList|Partition|Start|End\n'
-        identifiers = iter(range(1000, 1030))
+        identifiers = iter(range(1000, 1100))
 
         def execute(command):
             commands.append(command)
@@ -208,6 +208,59 @@ class SharedPathTests(Approved):
             self.assertEqual(runs[0], ('maze4_c5_pairs_none_acs2vcp_k4', 'acs2vcp_k4', 42))
             self.assertEqual(runs[-1], ('maze4_c5_pairs_mature_subsumption_idle_acs2vcp_k4',
                                         'acs2vcp_k4_compacting', 51))
+
+
+EVALUATION = load(execution.EVALUATION_REGISTRATION)
+
+
+class EvaluationTests(Approved):
+    def setUp(self):
+        super().setUp()
+        self.approval = self.approval.with_name('evaluation-approval.json')
+        atomic_json(self.approval, dict(approved=True, plan_sha256=sha256(execution.EVALUATION_REGISTRATION),
+                                        phase_cpu_hour_limit=EVALUATION['execution']['phase_cpu_hour_limit']))
+        patcher = patch('execution.EVALUATION_APPROVAL', self.approval)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_evaluation_is_four_parts_of_five_seeds_on_every_block(self):
+        seeds = []
+        for number in range(1, 5):
+            manifest = printed_manifest(f'evaluation-part-{number}', ROOT)
+            seeds.extend(manifest['seeds'])
+            self.assertEqual(manifest['measurement'], 'online_compaction_evaluation')
+            self.assertEqual(manifest['approval_record'], 'evaluation-approval.json')
+            self.assertTrue(all(entry['evaluation_blocks'] == ['training', 'validation', 'test']
+                                for entry in manifest['configurations']))
+            batches = run_batches(manifest)
+            self.assertEqual(len(batches), 42)
+            self.assertEqual(sorted({len(batch) for batch in batches}), [20, 25])
+            self.assertEqual(sum(map(len, batches)), 1020)
+            request = dict(stage=GRID_STAGE, measurement='online_compaction_evaluation', seeds=manifest['seeds'])
+            self.assertEqual(authorization_manifest(request, execution.EVALUATION_REGISTRATION),
+                             {key: value for key, value in manifest.items() if not key.startswith('authorization_')})
+        self.assertEqual(seeds, list(range(42, 62)))
+        with self.assertRaises(ValueError):
+            authorization_manifest(dict(stage=GRID_STAGE, measurement='online_compaction_evaluation', seeds=[42]),
+                                   execution.EVALUATION_REGISTRATION)
+
+    def test_a_part_is_42_chained_arrays_inside_its_ceiling(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            SharedPathTests.fixtures(self, base)
+            manifest = base / 'part-manifest.json'
+            atomic_json(manifest, printed_manifest('evaluation-part-1', ROOT))
+            commands = []
+            with patch('grid_authorization.derive_manifest', side_effect=lambda plan, path=None: authorization_manifest(plan, path)), \
+                    patch('submit.execute', side_effect=SharedPathTests.scheduler(self, commands)), contextlib.redirect_stdout(io.StringIO()):
+                submit(base / 'part', manifest, base / 'clone', self.approval)
+            submitted = [command for command in commands if command[0] == 'sbatch' and '--test-only' not in command]
+            self.assertEqual(len(submitted), 42)
+            self.assertIn('--job-name=rule-compaction-evaluation', submitted[0])
+            ledger = json.loads((base / 'part/ledger.json').read_text())
+            reserved = sum(len(entry['runs']) * max(run['limit_seconds'] for run in entry['runs']) for entry in ledger)
+            self.assertEqual(reserved, EVALUATION['cost']['part_hard_reservation_minutes'] * 60)
+            self.assertLessEqual(reserved / 3600, EVALUATION['execution']['phase_cpu_hour_limit'])
 
 
 if __name__ == '__main__':

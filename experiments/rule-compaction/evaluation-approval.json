@@ -1,0 +1,8 @@
+{
+  "approved": true,
+  "plan_sha256": "0e95b18ba9e2ab80ff3041324339b5ed27ee4e5d1b8b43e3dfdfafeae0a9f94e",
+  "confirmed_on": "2026-12-07",
+  "phase_cpu_hour_limit": 191,
+  "scope": "online_compaction_evaluation",
+  "note": "The user asked on 2026-12-07 to run the test set on the cluster to confirm the grid results: the registered final comparison on the test block, seeds 42-61, six mazes, seven agents and the five arms of the online grid (4080 runs) in four parts of five seeds. The ceiling is the reservation of one part; the limits come from the ten-seed grid."
+}

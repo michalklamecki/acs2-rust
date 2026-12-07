@@ -12,6 +12,9 @@ APPROVAL = HERE / 'approval.json'
 ONLINE_REGISTRATION = HERE / 'online-protocol.json'
 ONLINE_APPROVAL = HERE / 'online-approval.json'
 ONLINE_MEASUREMENT = 'online_compaction'
+EVALUATION_REGISTRATION = HERE / 'evaluation-protocol.json'
+EVALUATION_APPROVAL = HERE / 'evaluation-approval.json'
+EVALUATION_MEASUREMENT = 'online_compaction_evaluation'
 PAIR_PROTOCOL = ROOT / 'experiments/maze-baselines/pair-protocol.json'
 EXPERIMENT = 'rule-compaction'
 PILOT_STAGE = 'authorized_cost_pilot'
@@ -39,22 +42,33 @@ def approved_registration(registration_path=None):
     return registration, digest
 
 
-def approved_online_registration(registration_path=None):
-    if not ONLINE_APPROVAL.exists():
-        raise ValueError('online-approval.json is missing')
-    content = ONLINE_REGISTRATION.read_bytes()
+def approved_record(registration_file, approval_file, measurement, name, ceiling, registration_path):
+    if not approval_file.exists():
+        raise ValueError(approval_file.name + ' is missing')
+    content = registration_file.read_bytes()
     if registration_path is not None and Path(registration_path).read_bytes() != content:
-        raise ValueError('registration differs from the committed online protocol')
+        raise ValueError('registration differs from the committed ' + name)
     digest = digest_of(content)
     registration = json.loads(content)
-    approval = json.loads(ONLINE_APPROVAL.read_text())
-    if registration['experiment'] != EXPERIMENT or registration['measurement'] != ONLINE_MEASUREMENT:
-        raise ValueError('this is not the online protocol')
+    approval = json.loads(approval_file.read_text())
+    if registration['experiment'] != EXPERIMENT or registration['measurement'] != measurement:
+        raise ValueError('this is not the ' + name)
     if approval.get('approved') is not True or approval.get('plan_sha256') != digest:
-        raise ValueError('the approval record does not carry the hash of the online protocol')
-    if approval.get('phase_cpu_hour_limit') != registration['execution']['grid']['phase_cpu_hour_limit']:
+        raise ValueError('the approval record does not carry the hash of the ' + name)
+    if approval.get('phase_cpu_hour_limit') != ceiling(registration):
         raise ValueError('the approval record differs from the registered CPU-hour ceiling')
     return registration, digest
+
+
+def approved_online_registration(registration_path=None):
+    return approved_record(ONLINE_REGISTRATION, ONLINE_APPROVAL, ONLINE_MEASUREMENT, 'online protocol',
+                           lambda registration: registration['execution']['grid']['phase_cpu_hour_limit'],
+                           registration_path)
+
+
+def approved_evaluation_registration(registration_path=None):
+    return approved_record(EVALUATION_REGISTRATION, EVALUATION_APPROVAL, EVALUATION_MEASUREMENT, 'evaluation protocol',
+                           lambda registration: registration['execution']['phase_cpu_hour_limit'], registration_path)
 
 
 def verify_inputs(registration):
@@ -106,16 +120,29 @@ def online_manifest(registration, digest, section):
         raise ValueError('the online grid is not registered for approval')
     return dict(manifest(registration, digest, GRID_STAGE, section['seeds'], section['concurrency'],
                          section['pilot_allocation_cpu_seconds'], section['phase_cpu_hour_limit']),
-                measurement=ONLINE_MEASUREMENT, batch_by=registration['execution']['batch_by'],
-                maximum_batch_runs=section['maximum_batch_runs'], approval_record=ONLINE_APPROVAL.name)
+                measurement=registration['measurement'], batch_by=registration['execution']['batch_by'],
+                maximum_batch_runs=section['maximum_batch_runs'], approval_record=registration['approval']['record'])
 
 
 def online_grid_manifest(registration, digest):
     return online_manifest(registration, digest, registration['execution']['grid'])
 
 
+def evaluation_part_manifest(registration, digest, seeds):
+    parts = [part for part in registration['execution']['parts'] if part['seeds'] == list(seeds)]
+    if len(parts) != 1:
+        raise ValueError('the seeds are not a registered part of the evaluation')
+    return online_manifest(registration, digest, parts[0])
+
+
 def authorization_manifest(manifest, registration_path=None):
     stage = manifest.get('stage')
+    if manifest.get('measurement') == EVALUATION_MEASUREMENT:
+        if stage != GRID_STAGE or registration_path is None:
+            raise ValueError('the evaluation requires its approved registration')
+        registration, digest = approved_evaluation_registration(registration_path)
+        verify_inputs(registration)
+        return evaluation_part_manifest(registration, digest, manifest.get('seeds', []))
     if manifest.get('measurement') == ONLINE_MEASUREMENT:
         if stage != GRID_STAGE or registration_path is None:
             raise ValueError('the online measurement grid requires its approved registration')
@@ -134,6 +161,13 @@ def authorization_manifest(manifest, registration_path=None):
 
 
 def printed_manifest(stage, repository):
+    if stage.startswith('evaluation-part-'):
+        registration, digest = approved_evaluation_registration()
+        verify_inputs(registration)
+        part = registration['execution']['parts'][int(stage.rsplit('-', 1)[1]) - 1]
+        path = Path(repository).resolve() / 'experiments' / EXPERIMENT / EVALUATION_REGISTRATION.name
+        return dict(evaluation_part_manifest(registration, digest, part['seeds']), authorization_plan=str(path),
+                    authorization_sha256=digest)
     if stage.startswith('online-'):
         registration, digest = approved_online_registration()
         verify_inputs(registration)
@@ -152,7 +186,7 @@ def main():
     parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--derive-manifest', action='store_true')
-    group.add_argument('--print-manifest', choices=('pilot', 'grid', 'online-grid'))
+    group.add_argument('--print-manifest', choices=('pilot', 'grid', 'online-grid') + tuple(f'evaluation-part-{number}' for number in range(1, 5)))
     parser.add_argument('--repo', default=str(ROOT))
     arguments = parser.parse_args()
     if arguments.derive_manifest:

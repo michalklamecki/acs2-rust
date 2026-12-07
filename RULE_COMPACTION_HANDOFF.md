@@ -8,35 +8,73 @@ the next agent must do. Update it whenever the state below changes.
 
 ## What is running now
 
-**Online compaction grid** (registration `experiments/rule-compaction/online-protocol.json`,
-approval `online-approval.json`, 2026-12-03).
+Nothing. No jobs are queued, the autopilot has exited, and the cluster clone `~/acs2-rust` is
+still at `cde006c`. It may now move to a new commit.
 
-- Seeds 42-51, six mazes, seven agents, five arms: none, blind CRACS, guarded CRACS (A1), A2,
-  and A2+A4. Plain ACS2 runs four arms; it has no A2+A4. That gives 2040 runs in 18 chained arrays.
-  Each maze has three arrays by agent cost: `acs2vcp_k4` with 50 runs, `acs2vcp_k2` with 50, and
-  the rest with 240. The hard reservation is 387 CPU-hours; the expected real use is about
-  80 CPU-hours.
-- Submitted at commit `cde006c`, binary SHA-256
-  `8b0eed6555175de6cfdd575e5e84922a3a64881382459bbc9d44b1df499d17ab`. Root on the cluster:
-  `~/compaction_runs/online-grid`. The cluster clone must stay at `cde006c` until the grid
-  finishes, because resume checks the clone's `HEAD` against the plan.
-- **Submission is incremental.** The account allows at most 500 queued jobs
-  (`AssocMaxSubmitJobLimit`, and every array element counts). `submit.py` placed the first five
-  arrays (440 runs) and stopped. The autopilot `~/acs2-smoke/autopilot-online-grid.sh`, started
-  with `nohup setsid` on the login node, calls `resume()` every 10 minutes until all 18 arrays
-  are in. Its log is `~/acs2-smoke/autopilot-online-grid.log`. Refusals are recorded in
-  `submission-events.jsonl` in the root.
-- The autopilot imports `grid_resume.py` from `~/acs2-smoke/online-grid-resume/`, a copy taken
-  from commit `2a8110d`, which logs events to the root when a plan has no `budget_scope`. Every
-  other module, and `grid_job.sh` on the nodes, still comes from the frozen clone.
-- To stop it, kill the script and its `sleep`; the `sleep` holds the flock on
-  `autopilot-online-grid.lock`. To stop the grid, put a `STOP` file in the root.
+## Completed: online compaction grid (seeds 42-51, 2040 runs, commit `cde006c`)
 
-**Next steps:**
-1. When the grid finishes, pull it to `local/rule-compaction/cluster-runs/online-grid`.
-2. Draw the figures with `--success --cost`.
-3. Update the Polish PDF report in `local/rule-compaction/documents/raport/` with the ten-seed
-   results.
+Registration `experiments/rule-compaction/online-protocol.json`, approval `online-approval.json`
+(2026-12-03).
+- **Arms:** five; plain ACS2 has no A2+A4.
+- **Submission:** at binary SHA-256
+  `8b0eed6555175de6cfdd575e5e84922a3a64881382459bbc9d44b1df499d17ab`, incrementally. The
+  autopilot `~/acs2-smoke/autopilot-online-grid.sh` placed all 18 arrays by 2026-12-04 02:29
+  around the 500-job `AssocMaxSubmitJobLimit`.
+- **Outcome:** all 2040 runs ended with exit 0 and a full set of rows.
+- **Data:** root `~/compaction_runs/online-grid` on the cluster, and the local copy in
+  `local/rule-compaction/cluster-runs/online-grid` (2.0 GB).
+- **Figures:** `local/rule-compaction/figures/online_<maze>.{png,pdf}`, drawn with
+  `--success --cost`. These replaced the pilot's figures.
+- **Report:** the Polish report `local/rule-compaction/documents/raport/raport-kompaktowanie.pdf`
+  holds the full tables.
+
+### Readings (validation block; the test block is untouched)
+
+- **Cost:** 76.4 CPU-hours of run time. The longest run took 17.3 minutes (maze7), and peak RSS
+  was 17 MiB. The grant stood at 353,773 CPU-seconds used after the grid.
+- **Population and cost** are medians over agents and mazes of the ten-seed mean ratio to `none`
+  at the end. They match the pilot.
+
+  | arm | population | cost |
+  |---|---|---|
+  | blind CRACS | 0.27 | 0.34 |
+  | A1 | 0.38 | 0.45 |
+  | A2 | 0.39 | 0.45 |
+  | A2+A4 | 0.27 | 0.38 |
+
+- **Knowledge:** unchanged by every arm (worst ten-seed mean difference -0.008). Coverage loss
+  was 0 in every audit.
+- **Audits** (observe mode):
+
+  | arm | violated / total | max value change | max greedy change |
+  |---|---|---|---|
+  | blind CRACS | 1646 / 2364 | 715 | 0.33 |
+  | A1 | 0 / 4489 | 0 | 0 |
+  | A2 | 0 / 4537 | 0 | 0 |
+  | A2+A4 | 7011 / 10033 | 1000 | 0.03 |
+
+- **A1 matches A2.** The same population, cost and success to two decimals, and 630k against
+  624k removed rules in total. With δ = 0 the value guard admits only merges whose values agree,
+  which is in effect mature subsumption.
+- **Registered "helps" criterion on Maze5-7.** The criterion needs at least 30% fewer tests and
+  knowledge and success, both mean and final, no more than 0.01 below `none`, using ten-seed
+  means.
+  - A1 and A2 meet it on 3/3 mazes for all four ACS2VCP variants.
+  - ACS2HER meets it on 3/3 with A1 and 2/3 with A2. Maze6 misses it, with a final ΔS of -0.018.
+  - Blind CRACS, A2+A4, ACS2 and ACS2ER meet it on 0/3.
+  - This is a validation reading. The registered final claim uses the test block and seeds
+    42-61.
+- **Success split by goal relabelling.** Under A1 and A2, plain ACS2 loses about 0.12 final
+  success (a significant drop on 4/6 mazes) and ACS2ER about 0.03 (3/6). ACS2HER and every
+  ACS2VCP variant lose nothing. ACS2VCP reuses ACS2HER's hindsight relabelling
+  (`acs2-agents/src/acs2vcp/mod.rs`).
+- **Blind CRACS** lowers success for every agent on every maze, a significant drop in 41 of 42
+  cells.
+- **A2+A4** lowers final success by 0.02-0.06 for every agent, a significant drop on 3-5 of 6
+  mazes. The drop grows late, so the trajectory mean hides it.
+- **Scratch analysis:** the per-run summaries were extracted by a scratch script and were not
+  kept. It reads `completion.json` and `rows.jsonl` from each run directory, and the arm label is
+  the directory name with its `_acs2vcp_k2`/`_acs2vcp_k4`/`_other` class suffix removed.
 
 ## Completed: online pilot (seed 42, 162 runs, commit `d3b971f`)
 
@@ -70,12 +108,16 @@ Root `~/compaction_runs/online-pilot`, local copy `local/rule-compaction/cluster
   removed specific rules covered, so values drift after the reduction. The audit only sees the
   moment of reduction.
 
-## Next steps after the grid
+## Next steps (each needs the user's go-ahead if it is a new phase)
 
-1. Generate removed-rule examples from a full-length run on the cluster, not on the laptop, with
+1. Test the value-drift mechanism behind the ACS2 and ACS2ER success loss under A1 and A2. One
+   way is an audit at the next checkpoint, not only at the moment of reduction. Check whether
+   relabelled replay is what protects ACS2HER and ACS2VCP.
+2. Generate removed-rule examples from a full-length run on the cluster, not on the laptop, with
    `acs2-measure/examples/compaction_examples.rs`.
-2. Test the value-drift mechanism behind the plain ACS2 success drop. One way: an audit at the
-   next checkpoint, not only at the moment of reduction.
+3. Design the adaptive trigger with A2 as the operator.
+4. Run the final evaluation on the test block, seeds 42-61. It is a new phase and needs the
+   user's approval.
 
 Do not write that an arm "plateaus" or "removes little" from a single seed or an early
 checkpoint (`CLAUDE.md`, "The failure mode this project keeps hitting").
@@ -98,6 +140,8 @@ The user then decided:
 - **Rule record:** both the operator definitions and real examples of removed rules.
 - **A1 added (2026-12-03):** guarded CRACS joined the grid's arms, so there are more methods
   to compare.
+- **Grid result reported (2026-12-07):** the Polish PDF report was updated with the ten-seed
+  grid. No new phase has been chosen yet.
 - **CPU ceilings are not binding:** "if it is more, that is fine". Do not shrink arms or seeds to
   fit a ceiling. If a run times out, raise its limit and re-register. A new phase or a new grid
   still needs the user's approval.
@@ -115,7 +159,7 @@ Put every new figure, Polish document or pulled run root here, and nowhere else.
 - `figures/`: the figures. The `shadow_*.png` and `shadow_*.pdf` files are drawn from the shadow
   grid.
 - `cluster-runs/`: the local copy of the cluster result roots (`shadow-grid`, the shadow pilots,
-  and later `online-pilot`). On the cluster they stay in `~/compaction_runs/`.
+  `online-pilot` and `online-grid`). On the cluster they stay in `~/compaction_runs/`.
 
 ## Cluster procedure and traps
 

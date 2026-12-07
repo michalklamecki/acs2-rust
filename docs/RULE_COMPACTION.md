@@ -179,13 +179,23 @@ Everything below is implemented and tested; what has run on the cluster is liste
 - **Online compaction pilot** (`online-protocol.json`, approved in `online-approval.json` on
   2026-11-30): seed 42, six mazes, seven agents, arms no compaction, blind CRACS, exact mature
   subsumption and mature subsumption then idle pruning, periodic every 50,000 interactions,
-  observed audit; 162 runs into `~/compaction_runs/online-pilot` at commit `d3b971f`, all complete. Readings are in `RULE_COMPACTION_HANDOFF.md`.
+  observed audit; 162 runs into `~/compaction_runs/online-pilot` at commit `d3b971f`, all complete.
+- **Online compaction grid** (same registration, approved 2026-12-03): seeds 42-51, the pilot's
+  arms plus guarded CRACS (A1), 2040 runs into `~/compaction_runs/online-grid` at commit
+  `cde006c`, all complete, 76.4 CPU-hours. On the validation block, exact mature subsumption and
+  guarded CRACS meet the registered "helps" criterion on Maze5-7 for every ACS2VCP variant; plain
+  ACS2 and ACS2ER lose held-out success under both. Readings are in `RULE_COMPACTION_HANDOFF.md`.
 
 ### Next step
 
-Re-register the
-ten-seed grid with limits from the pilot's measured cost and get the user's approval for it. Figures come from
-`experiments/rule-compaction/plots.py`; removed-rule examples from
+The candidates, none approved yet:
+- test the value-drift hypothesis behind the ACS2 and ACS2ER success loss;
+- generate removed-rule examples from full-length runs;
+- design the adaptive trigger with A2 as the operator;
+- run the final evaluation on the test block, seeds 42-61, which is a new phase and needs the
+  user's approval.
+
+Figures come from `experiments/rule-compaction/plots.py`, and removed-rule examples from
 `acs2-measure/examples/compaction_examples.rs`.
 
 ### Known open questions

@@ -8,8 +8,37 @@ the next agent must do. Update it whenever the state below changes.
 
 ## What is running now
 
-Nothing. No jobs are queued, the autopilot has exited, and the cluster clone `~/acs2-rust` is
-still at `cde006c`. It may now move to a new commit.
+**Final evaluation on the test block** (registration
+`experiments/rule-compaction/evaluation-protocol.json`, approval `evaluation-approval.json`,
+2026-12-07; the user asked to run the test set to confirm the grid).
+
+- **Scope:** the online grid's arms, trigger and specifications, unchanged, on seeds 42-61. Rows
+  carry all three evaluation blocks, and the claims read `test` on Maze5-7. That gives 4080 runs
+  in four parts of five seeds. Each part has 42 chained arrays, one per maze and agent, of 20-25
+  runs each.
+- **Limits:** the online rule applied to the ten-seed grid's maximum CPU minutes.
+- **Reservation and expected use:** 191 CPU-hours per part, 761 over all four parts. That is
+  more than the grant has left, so the parts are separate roots and admitted one by one.
+  Expected real use is about 153 CPU-hours.
+- **Submission:** at commit `b98178b`, binary SHA-256
+  `d370acd1aeb3e28414acf367046098bec05e27c478668a3c25265fc9370b6085`. Roots:
+  `~/compaction_runs/evaluation-part-{1..4}`. The cluster clone must stay at `b98178b` until all
+  four parts finish.
+- **Autopilot** `~/acs2-smoke/autopilot-evaluation.sh` (log
+  `~/acs2-smoke/autopilot-evaluation.log`, lock `autopilot-evaluation.lock`). For each part in
+  order it waits until used + queued + part reservation fits the grant. It then prints the
+  manifest, runs `submit.py`, which stops at the 500-job limit, and calls `resume()` every 10
+  minutes until all 42 arrays are in, then moves to the next part.
+- **When it stops:** on `DependencyNeverSatisfied` (a failed or timed-out run breaks its part's
+  `afterok` chain), on a `STOP` file in any part root, or on an empty ledger.
+- **State at start (2026-12-07 22:45):** part 1 had 21 arrays queued, and the first 57 runs had
+  ended with exit 0 and rows carrying the training, validation and test blocks.
+
+**Next steps:**
+1. When all four parts finish, pull them to `local/rule-compaction/cluster-runs/`.
+2. Analyse the test block the way the grid's validation block was analysed, with the registered
+   criterion on Maze5-7 and 20 seeds.
+3. Update the Polish report.
 
 ## Completed: online compaction grid (seeds 42-51, 2040 runs, commit `cde006c`)
 
@@ -116,8 +145,7 @@ Root `~/compaction_runs/online-pilot`, local copy `local/rule-compaction/cluster
 2. Generate removed-rule examples from a full-length run on the cluster, not on the laptop, with
    `acs2-measure/examples/compaction_examples.rs`.
 3. Design the adaptive trigger with A2 as the operator.
-4. Run the final evaluation on the test block, seeds 42-61. It is a new phase and needs the
-   user's approval.
+4. The final evaluation on the test block is running (see above).
 
 Do not write that an arm "plateaus" or "removes little" from a single seed or an early
 checkpoint (`CLAUDE.md`, "The failure mode this project keeps hitting").

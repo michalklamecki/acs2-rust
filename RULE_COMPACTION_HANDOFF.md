@@ -33,6 +33,12 @@ the next agent must do. Update it whenever the state below changes.
   `afterok` chain), on a `STOP` file in any part root, or on an empty ledger.
 - **State at start (2026-12-07 22:45):** part 1 had 21 arrays queued, and the first 57 runs had
   ended with exit 0 and rows carrying the training, validation and test blocks.
+- **Part 1 finished (2026-12-08):** 1020 of 1020 runs, all with exit 0.
+- **Restart on 2026-12-08:** part 2 was first refused at 00:54. Part 1 was fully submitted but
+  still filled the 500-job queue, and the autopilot checked only the grant, so the first
+  `sbatch` of part 2 failed and left an empty ledger. That root held no jobs and no result files.
+  It was removed and the autopilot was restarted at 19:52. It now also waits until at most 450
+  jobs are queued before it opens a part. Part 2 then had 20 arrays queued.
 
 **Next steps:**
 1. When all four parts finish, pull them to `local/rule-compaction/cluster-runs/`.

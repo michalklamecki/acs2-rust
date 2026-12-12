@@ -39,6 +39,22 @@ the next agent must do. Update it whenever the state below changes.
   `sbatch` of part 2 failed and left an empty ledger. That root held no jobs and no result files.
   It was removed and the autopilot was restarted at 19:52. It now also waits until at most 450
   jobs are queued before it opens a part. Part 2 then had 20 arrays queued.
+- **Part 2 stopped on 2026-12-08 21:19.** All 25 elements of its array 17 got an error from
+  `scontrol show job` for their own allocation in `grid_launch.py`, which was a transient
+  controller failure. They wrote `STOP`, which killed three running runs (exit -15, "shared
+  study STOP"). The next array became `DependencyNeverSatisfied` and the autopilot exited. 410 of
+  1020 runs had finished.
+- **Part 2 resubmitted on 2026-12-12**, as the user chose: cancel and repeat the whole part. The
+  18 dead arrays were cancelled. The stopped root was moved to
+  `~/compaction_runs/stopped-evaluation-part-2-attempt-1`, with a local copy under the same name,
+  and is kept as an archive and not analysed. Its name must not match `evaluation-part-*`,
+  because the autopilot stops on any `STOP` file under that pattern. At 11:11, part 2 had 21
+  arrays queued.
+- **Preliminary test-block reading** (part 1, seeds 42-46; not a claim). It tracks the grid's
+  validation readings on the same seeds. Median population and cost are unchanged. Blind CRACS
+  loses success everywhere. A1 and A2 are neutral for ACS2VCP and lose for ACS2 (final ΔS about
+  -0.12) and ACS2ER (about -0.04). A2+A4 loses 0.02-0.06. With five seeds, the per-maze
+  criterion flips between 2/3 and 3/3 on validation too, so it waits for all 20 seeds.
 
 **Next steps:**
 1. When all four parts finish, pull them to `local/rule-compaction/cluster-runs/`.

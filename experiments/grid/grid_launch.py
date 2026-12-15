@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 from grid_protocol import atomic_json, load_plan, seconds, stop_phase
 from grid_attempts import select_attempts
@@ -21,7 +22,20 @@ def allocation_fields(details, job_id, array_id, task_id):
     return fields
 
 
+def allocation_details(selector, attempts=6, pause=20, execute=subprocess.check_output, sleep=time.sleep):
+    for attempt in range(attempts):
+        try:
+            return execute(['scontrol', 'show', 'job', '-o', selector], text=True)
+        except subprocess.CalledProcessError:
+            if attempt == attempts - 1:
+                raise
+            sleep(pause)
+
+
 def main():
+    marker = os.environ.get('GRID_LAUNCH_MARKER')
+    if marker:
+        Path(marker).touch()
     root, assignment, index = Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3])
     active_stop = root / 'STOP.json'
     if active_stop.exists():
@@ -45,7 +59,7 @@ def main():
         if int(task_id) != index:
             raise ValueError('array task differs from assignment index')
         selector = f'{array_id}_{task_id}'
-        details = subprocess.check_output(['scontrol', 'show', 'job', '-o', selector], text=True)
+        details = allocation_details(selector)
         fields = allocation_fields(details, job_id, array_id, task_id)
         output = (root / entry['relative_directory']).parent
         atomic_json(output.parent / 'allocation-start.json', dict(selector=selector, response=details, fields=fields))

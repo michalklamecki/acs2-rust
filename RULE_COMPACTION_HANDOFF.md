@@ -20,10 +20,9 @@ the next agent must do. Update it whenever the state below changes.
 - **Reservation and expected use:** 191 CPU-hours per part, 761 over all four parts. That is
   more than the grant has left, so the parts are separate roots and admitted one by one.
   Expected real use is about 153 CPU-hours.
-- **Submission:** at commit `b98178b`, binary SHA-256
-  `d370acd1aeb3e28414acf367046098bec05e27c478668a3c25265fc9370b6085`. Roots:
-  `~/compaction_runs/evaluation-part-{1..4}`. The cluster clone must stay at `b98178b` until all
-  four parts finish.
+- **Submission:** part 1 at commit `b98178b`, parts 2-4 at `7d9a257` (see below), all with
+  binary SHA-256 `d370acd1aeb3e28414acf367046098bec05e27c478668a3c25265fc9370b6085`. Roots:
+  `~/compaction_runs/evaluation-part-{1..4}`.
 - **Autopilot** `~/acs2-smoke/autopilot-evaluation.sh` (log
   `~/acs2-smoke/autopilot-evaluation.log`, lock `autopilot-evaluation.lock`). For each part in
   order it waits until used + queued + part reservation fits the grant. It then prints the
@@ -55,8 +54,17 @@ the next agent must do. Update it whenever the state below changes.
   so `STOP.json` was written and all 25 elements failed. The next array (`6573880`) became
   `DependencyNeverSatisfied` and the autopilot exited at 13:22. 555 of 1020 runs had finished;
   17 arrays still sit in the queue and will never start. Parts 3 and 4 were never opened.
-  Checked on 2026-12-15: nothing has run since; 649,798 CPU-seconds of the grant used. The grid
-  tools have no retry attempt for a single run, so the choice is again the user's.
+  Checked on 2026-12-15: nothing had run since; 649,798 CPU-seconds of the grant used.
+- **Part 2 resubmitted a third time on 2026-12-15 22:25**, as the user chose, after commit
+  `7d9a257`: `grid_launch.py` now retries `scontrol show job`, and `grid_job.sh` reruns `srun`
+  only while the launcher has not started (it touches `logs/launched-<job>`), so a real failure
+  still writes STOP. The 17 dead arrays were cancelled and the root was archived as
+  `~/compaction_runs/stopped-evaluation-part-2-attempt-2` (not analysed).
+- **The cluster clone is now at `7d9a257`, not `b98178b`.** Only operations code and this file
+  differ; the binary was not rebuilt and is still `d370acd1…`, and the identity checks omit
+  `commit`. Rows of parts 2-4 record `7d9a257`, part 1 rows `b98178b`. Because `resume()` refuses
+  part 1 at the new commit, the autopilot now loops over parts 2-4 only. The clone must stay at
+  `7d9a257` until parts 2-4 finish.
 - **Preliminary test-block reading** (part 1, seeds 42-46; not a claim). It tracks the grid's
   validation readings on the same seeds. Median population and cost are unchanged. Blind CRACS
   loses success everywhere. A1 and A2 are neutral for ACS2VCP and lose for ACS2 (final ΔS about

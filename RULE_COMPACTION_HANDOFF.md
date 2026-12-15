@@ -50,6 +50,13 @@ the next agent must do. Update it whenever the state below changes.
   and is kept as an archive and not analysed. Its name must not match `evaluation-part-*`,
   because the autopilot stops on any `STOP` file under that pattern. At 11:11, part 2 had 21
   arrays queued.
+- **Part 2 stopped again on 2026-12-12 13:19**, in the same way. In assignment 23
+  (`maze7_c10_pairs_none_acs2her`), `srun` got "Socket timed out" and `scontrol show job` failed,
+  so `STOP.json` was written and all 25 elements failed. The next array (`6573880`) became
+  `DependencyNeverSatisfied` and the autopilot exited at 13:22. 555 of 1020 runs had finished;
+  17 arrays still sit in the queue and will never start. Parts 3 and 4 were never opened.
+  Checked on 2026-12-15: nothing has run since; 649,798 CPU-seconds of the grant used. The grid
+  tools have no retry attempt for a single run, so the choice is again the user's.
 - **Preliminary test-block reading** (part 1, seeds 42-46; not a claim). It tracks the grid's
   validation readings on the same seeds. Median population and cost are unchanged. Blind CRACS
   loses success everywhere. A1 and A2 are neutral for ACS2VCP and lose for ACS2 (final ΔS about

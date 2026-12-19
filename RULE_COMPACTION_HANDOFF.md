@@ -71,7 +71,14 @@ the next agent must do. Update it whenever the state below changes.
     `submit.py` and `resume()` from `~/acs2-ops`, passes `--repo ~/acs2-rust`, and loops over
     parts 2-4 only, since part 1 is complete.
   - At 22:40, 51 runs had finished with exit 0 and 11 of 11 rows, with no STOP.
-  Neither clone may move until parts 2-4 finish.
+- **All four parts finished (last run 2026-12-16 08:01).** Checked on 2026-12-19: 4080 of 4080
+  runs with exit 0, no failure, `rows_seen == rows_expected` (850 runs per part with 11 rows, 170
+  with 12, the same split in every part), and no STOP file in any part root. The queue is empty
+  and the autopilot exited after submitting part 4. Run CPU time was 155.2 CPU-hours, and the
+  longest run took 19.4 minutes. The grant stood at 1,085,189 CPU-seconds used. The second
+  stopped attempt of part 2 is archived on the cluster as
+  `~/compaction_runs/stopped-evaluation-part-2-attempt-2` (not analysed). Only part 1 has been
+  pulled to `local/rule-compaction/cluster-runs/`. The two clones are no longer pinned.
 - **Preliminary test-block reading** (part 1, seeds 42-46; not a claim). It tracks the grid's
   validation readings on the same seeds. Median population and cost are unchanged. Blind CRACS
   loses success everywhere. A1 and A2 are neutral for ACS2VCP and lose for ACS2 (final ΔS about

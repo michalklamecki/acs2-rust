@@ -263,5 +263,37 @@ class EvaluationTests(Approved):
             self.assertLessEqual(reserved / 3600, EVALUATION['execution']['phase_cpu_hour_limit'])
 
 
+
+class ReliabilityTests(unittest.TestCase):
+    def test_the_grid_changes_only_the_operator_guard_and_threshold_of_the_online_specification(self):
+        data = load(execution.RELIABILITY_REGISTRATION)
+        with tempfile.TemporaryDirectory() as temporary:
+            approval = Path(temporary) / 'reliability-approval.json'
+            atomic_json(approval, dict(approved=True, plan_sha256=sha256(execution.RELIABILITY_REGISTRATION),
+                                       phase_cpu_hour_limit=data['cost']['cpu_hour_ceiling']))
+            with patch('execution.RELIABILITY_APPROVAL', approval):
+                manifest = printed_manifest('reliability-grid', ROOT)
+                derived = authorization_manifest(dict(stage=GRID_STAGE, measurement='reliability_threshold'),
+                                                 execution.RELIABILITY_REGISTRATION)
+            with patch('execution.RELIABILITY_APPROVAL', approval.with_name('absent.json')), self.assertRaises(ValueError):
+                printed_manifest('reliability-grid', ROOT)
+        self.assertEqual(derived, {key: value for key, value in manifest.items() if not key.startswith('authorization_')})
+        self.assertEqual([len(batch) for batch in run_batches(manifest)], [90] * 14)
+        seen = set()
+        for configuration in manifest['configurations']:
+            for run, settings in configuration['agent_settings'].items():
+                suffix = '_without_evidence' if run == 'acs2_compacting' else ''
+                base = load(ROOT / f'experiments/rule-compaction/specifications/online_mature_subsumption_periodic{suffix}.json')
+                specification = load(ROOT / settings['compaction'])
+                operator = specification['operators'][0]
+                seen.add((operator['kind'], operator['guarded'], specification['theta_r']))
+                self.assertEqual(dict(specification, theta_r=0.9, operators=base['operators']), base)
+        self.assertEqual(seen, {('mature_subsumption', True, 0.5), ('mature_subsumption', False, 0.9),
+                                ('mature_subsumption', False, 0.5), ('quality_subsumption', True, 0.5),
+                                ('quality_subsumption', True, 0.1), ('quality_subsumption', False, 0.9),
+                                ('quality_subsumption', False, 0.7), ('quality_subsumption', False, 0.5),
+                                ('quality_subsumption', False, 0.1)})
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -15,6 +15,9 @@ ONLINE_MEASUREMENT = 'online_compaction'
 EVALUATION_REGISTRATION = HERE / 'evaluation-protocol.json'
 EVALUATION_APPROVAL = HERE / 'evaluation-approval.json'
 EVALUATION_MEASUREMENT = 'online_compaction_evaluation'
+RELIABILITY_REGISTRATION = HERE / 'reliability-protocol.json'
+RELIABILITY_APPROVAL = HERE / 'reliability-approval.json'
+RELIABILITY_MEASUREMENT = 'reliability_threshold'
 PAIR_PROTOCOL = ROOT / 'experiments/maze-baselines/pair-protocol.json'
 EXPERIMENT = 'rule-compaction'
 PILOT_STAGE = 'authorized_cost_pilot'
@@ -69,6 +72,12 @@ def approved_online_registration(registration_path=None):
 def approved_evaluation_registration(registration_path=None):
     return approved_record(EVALUATION_REGISTRATION, EVALUATION_APPROVAL, EVALUATION_MEASUREMENT, 'evaluation protocol',
                            lambda registration: registration['execution']['phase_cpu_hour_limit'], registration_path)
+
+
+def approved_reliability_registration(registration_path=None):
+    return approved_record(RELIABILITY_REGISTRATION, RELIABILITY_APPROVAL, RELIABILITY_MEASUREMENT, 'reliability protocol',
+                           lambda registration: registration['execution']['grid']['phase_cpu_hour_limit'],
+                           registration_path)
 
 
 def verify_inputs(registration):
@@ -143,10 +152,11 @@ def authorization_manifest(manifest, registration_path=None):
         registration, digest = approved_evaluation_registration(registration_path)
         verify_inputs(registration)
         return evaluation_part_manifest(registration, digest, manifest.get('seeds', []))
-    if manifest.get('measurement') == ONLINE_MEASUREMENT:
+    grids = {ONLINE_MEASUREMENT: approved_online_registration, RELIABILITY_MEASUREMENT: approved_reliability_registration}
+    if manifest.get('measurement') in grids:
         if stage != GRID_STAGE or registration_path is None:
-            raise ValueError('the online measurement grid requires its approved registration')
-        registration, digest = approved_online_registration(registration_path)
+            raise ValueError('the measurement grid requires its approved registration')
+        registration, digest = grids[manifest['measurement']](registration_path)
         verify_inputs(registration)
         return online_grid_manifest(registration, digest)
     if stage == PILOT_STAGE:
@@ -168,10 +178,13 @@ def printed_manifest(stage, repository):
         path = Path(repository).resolve() / 'experiments' / EXPERIMENT / EVALUATION_REGISTRATION.name
         return dict(evaluation_part_manifest(registration, digest, part['seeds']), authorization_plan=str(path),
                     authorization_sha256=digest)
-    if stage.startswith('online-'):
-        registration, digest = approved_online_registration()
+    grids = {'online-grid': (approved_online_registration, ONLINE_REGISTRATION),
+             'reliability-grid': (approved_reliability_registration, RELIABILITY_REGISTRATION)}
+    if stage in grids:
+        approved, registration_file = grids[stage]
+        registration, digest = approved()
         verify_inputs(registration)
-        path = Path(repository).resolve() / 'experiments' / EXPERIMENT / ONLINE_REGISTRATION.name
+        path = Path(repository).resolve() / 'experiments' / EXPERIMENT / registration_file.name
         return dict(online_grid_manifest(registration, digest), authorization_plan=str(path),
                     authorization_sha256=digest)
     registration, digest = approved_registration()
@@ -186,7 +199,7 @@ def main():
     parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--derive-manifest', action='store_true')
-    group.add_argument('--print-manifest', choices=('pilot', 'grid', 'online-grid') + tuple(f'evaluation-part-{number}' for number in range(1, 5)))
+    group.add_argument('--print-manifest', choices=('pilot', 'grid', 'online-grid', 'reliability-grid') + tuple(f'evaluation-part-{number}' for number in range(1, 5)))
     parser.add_argument('--repo', default=str(ROOT))
     arguments = parser.parse_args()
     if arguments.derive_manifest:

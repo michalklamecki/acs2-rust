@@ -118,6 +118,9 @@ Everything below is implemented and tested; what has run on the cluster is liste
     and include the candidate's condition. Knowledge is preserved exactly, and a removed rule
     would be rejected today if it were inserted, so it does not return while the subsumer
     stays mature.
+  - Quality subsumption, a measurement operator: A2 without the mark condition, so its
+    reliability threshold alone decides whether a rule that has failed may subsume another.
+    It gives no guarantee.
   - A3 value guard with tolerance `delta`, an overlay on A1 and A2: a change-anticipating
     candidate goes only to a change-anticipating survivor whose fitness is at least the
     candidate's minus `delta`. At `delta = 0` every head's `Q(s, a)` is identical before and
@@ -186,14 +189,18 @@ Everything below is implemented and tested; what has run on the cluster is liste
   guarded CRACS meet the registered "helps" criterion on Maze5-7 for every ACS2VCP variant; plain
   ACS2 and ACS2ER lose held-out success under both. Readings are in `RULE_COMPACTION_HANDOFF.md`.
 
+- **Final evaluation** (`evaluation-protocol.json`, approved 2026-12-07): the same arms on the test
+  block, seeds 42-61, 4080 runs at commit `b98178b`, all complete, 155.2 CPU-hours. On Maze5-7,
+  exact mature subsumption meets the registered criterion on 3/3 mazes for ACS2HER and every
+  ACS2VCP variant, and on none for ACS2 and ACS2ER.
+
 ### Next step
 
 The candidates, none approved yet:
 - test the value-drift hypothesis behind the ACS2 and ACS2ER success loss;
 - generate removed-rule examples from full-length runs;
 - design the adaptive trigger with A2 as the operator;
-- run the final evaluation on the test block, seeds 42-61, which is a new phase and needs the
-  user's approval.
+- run the reliability threshold measurement (`reliability-protocol.json`), prepared and pending approval.
 
 Figures come from `experiments/rule-compaction/plots.py`, and removed-rule examples from
 `acs2-measure/examples/compaction_examples.rs`.

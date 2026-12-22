@@ -88,6 +88,15 @@ GRID_MAX_CPU_MINUTES = {
     'woods14_c18_pairs': dict(acs2=0.27, acs2er=1.11, acs2her=1.26, acs2vcp_k2=2.38, acs2vcp_k4=5.02, acs2vcp_k2_uniform=1.47, acs2vcp_k4_uniform=1.54),
 }
 
+RELIABILITY_MEASUREMENT = 'reliability_threshold'
+RELIABILITY_JOB_NAME = 'rule-compaction-reliability'
+RELIABILITY_MAZES = ('maze4_c5_pairs', 'woods14_c18_pairs')
+RELIABILITY_SEEDS = ONLINE_GRID_SEEDS
+RELIABILITY_ARMS = (('mature_subsumption', True, (0.5,)), ('mature_subsumption', False, (0.9, 0.5)),
+                    ('quality_subsumption', True, (0.5, 0.1)), ('quality_subsumption', False, (0.9, 0.7, 0.5, 0.1)))
+RELIABILITY_CONCURRENCY = 40
+RELIABILITY_MAXIMUM_BATCH_RUNS = 90
+
 EXPERIMENT_DIRECTORY = 'experiments/rule-compaction'
 SHADOW_WITH_EVIDENCE = EXPERIMENT_DIRECTORY + '/specifications/shadow_all_operators.json'
 SHADOW_WITHOUT_EVIDENCE = EXPERIMENT_DIRECTORY + '/specifications/shadow_without_evidence.json'
@@ -411,14 +420,14 @@ def online_specification_name(method, evidence):
     return f'online_{method}_periodic' + ('' if evidence else '_without_evidence') + '.json'
 
 
-def online_specification(method, evidence):
-    method_values = ONLINE_METHODS[method]
+def online_specification(method, evidence, methods=ONLINE_METHODS):
+    method_values = methods[method]
     thresholds = dict(max_coverage_loss=0.0, max_no_change_coverage_loss=0.0, max_value_change=0.0,
                       max_greedy_change_fraction=0.0)
     return dict(
         mode='apply',
         clock='per_head',
-        theta_r=0.9,
+        theta_r=method_values.get('theta_r', 0.9),
         operators=method_values['operators'],
         trigger=dict(kind='periodic', every_interactions=ONLINE_INTERVAL),
         strength=dict(value_tolerance=0.0, maturity_experience=20, idle_audits=method_values['idle_audits']),
@@ -434,15 +443,15 @@ def online_specification(method, evidence):
     )
 
 
-def online_specifications():
-    return {online_specification_name(method, evidence): online_specification(method, evidence)
-            for method in ONLINE_METHODS if method != 'none' for evidence in (True, False)
+def online_specifications(methods=ONLINE_METHODS):
+    return {online_specification_name(method, evidence): online_specification(method, evidence, methods)
+            for method in methods if method != 'none' for evidence in (True, False)
             if evidence or method != 'mature_subsumption_idle'}
 
 
-def online_arms():
+def online_arms(methods=ONLINE_METHODS):
     arms = []
-    for method in ONLINE_METHODS:
+    for method in methods:
         for arm in SHADOW_ARMS:
             if not online_applies(method, arm['run_name']):
                 continue
@@ -452,7 +461,7 @@ def online_arms():
             if method != 'none':
                 name = online_specification_name(method, arm['run_name'] not in ONLINE_WITHOUT_MEMORY)
                 entry['specification'] = EXPERIMENT_DIRECTORY + '/specifications/' + name
-                entry['specification_sha256'] = sha256_of_text(dump(online_specifications()[name]))
+                entry['specification_sha256'] = sha256_of_text(dump(online_specifications(methods)[name]))
             if arm.get('temperature'):
                 entry['temperature'] = arm['temperature']
             arms.append(entry)
@@ -477,12 +486,13 @@ def online_limits(measured=PILOT_MAX_CPU_MINUTES):
             for maze, agents in measured.items()}
 
 
-def online_configurations(limits, blocks=('validation',), groups=ONLINE_GROUPS):
-    arms = online_arms()
+def online_configurations(limits, blocks=('validation',), groups=ONLINE_GROUPS, methods=ONLINE_METHODS,
+                          mazes=EVALUATION_MAZES):
+    arms = online_arms(methods)
     result = []
-    for maze in maze_configurations(EVALUATION_MAZES, list(blocks)):
+    for maze in maze_configurations(mazes, list(blocks)):
         for group, members in groups:
-            for method in ONLINE_METHODS:
+            for method in methods:
                 chosen = [arm for arm in arms if arm['method'] == method and arm['agent'] in members]
                 if not chosen:
                     continue
@@ -677,4 +687,75 @@ def evaluation_protocol():
             'Check the grant before each part: used plus queued reservations plus the part reservation must fit the grant.',
             'Submit the parts in order, each to its own result root, from this line\'s own clone.',
         ],
+    )
+
+
+def reliability_methods():
+    return {f"{kind}_{'' if guarded else 'unguarded_'}reliability_{round(100 * threshold):03d}":
+            dict(operators=[dict(kind=kind, guarded=guarded)], idle_audits=1, theta_r=threshold)
+            for kind, guarded, thresholds in RELIABILITY_ARMS for threshold in thresholds}
+
+
+def reliability_specifications():
+    return online_specifications(reliability_methods())
+
+
+def reliability_cost(configurations):
+    array = online_array_limits(configurations)
+    runs = online_runs_per_array(configurations, RELIABILITY_SEEDS)
+    minutes = sum(runs[group] * limit for group, limit in array.items())
+    return dict(
+        limit_rule='the evaluation rule: the online rule applied to the ten-seed grid maximum CPU minutes per maze and plain agent',
+        array_limit_minutes=array,
+        runs_per_array=runs,
+        runs=sum(runs.values()),
+        hard_reservation_minutes=minutes,
+        cpu_hour_ceiling=-(-minutes // 60),
+    )
+
+
+def reliability_protocol():
+    methods = reliability_methods()
+    configurations = online_configurations(online_limits(GRID_MAX_CPU_MINUTES), groups=evaluation_groups(),
+                                           methods=methods, mazes=RELIABILITY_MAZES)
+    cost = reliability_cost(configurations)
+    online = online_protocol()
+    return dict(
+        schema=1,
+        stage='registered_pending_approval',
+        approved=False,
+        approval=dict(record='reliability-approval.json',
+                      note='execution.py refuses to print or derive the manifest without a record that carries the hash of this file and its ceiling.'),
+        experiment='rule-compaction',
+        measurement=RELIABILITY_MEASUREMENT,
+        purpose='Measure whether the reliability of the subsuming rule is a necessary condition of mature subsumption, and whether a lower reliability threshold helps: population, cost, knowledge and held-out success under compaction thresholds below the 0.9 used by learning, with and without the condition that the subsumer carries no mark.',
+        protocol=PROTOCOL_ID,
+        pair_protocol_sha256=sha256(PAIR_PROTOCOL),
+        split=dict(mazes=list(RELIABILITY_MAZES), block='validation', seeds=list(RELIABILITY_SEEDS),
+                   note='Tuning mazes only, so Maze5-7 stay untouched by the choice of a threshold.'),
+        success_measures=SUCCESS_MEASURES,
+        trigger=dict(kind='periodic', every_interactions=ONLINE_INTERVAL, clock='per_head',
+                     note='the trigger, value_tolerance 0 and maturity_experience 20 of the online grid; only the operator, its value guard and theta_r of the compaction differ between arms'),
+        threshold_notes=dict(
+            scope='theta_r of the specification reaches only compaction. Learning keeps 0.9 for its own subsumption, and the knowledge column of a row counts only rules above 0.9 in every arm.',
+            audit='The audit coverage and the census reliable count use the threshold of the arm, so they are not comparable between arms; knowledge is.',
+            mark='A rule is marked at its first wrong prediction, so an unmarked rule has never failed. Its quality starts at 0.5 or more and closes 5% of the gap at every success, so experience above 20 implies at least 0.82. Mature subsumption therefore behaves identically at every threshold below 0.82, and one lower arm (0.5) covers them all.',
+            operator='quality_subsumption is mature subsumption without the mark condition. Only there does the threshold decide whether a rule that has failed may replace another, so these arms answer the question.',
+            lowest='0.1 equals theta_i, below which learning deletes a rule, so that arm in effect drops the reliability condition; experience, action, effect and condition inclusion stay.',
+            guard='A value guard with tolerance 0 also stops most unreliable subsumers, because fitness is quality times reward; the unguarded arms show the effect of the threshold alone.',
+        ),
+        reference=dict(root=ONLINE_GRID_ROOT, commit=ONLINE_GRID_COMMIT, arms=['none', 'mature_subsumption'],
+                       note='The arms without compaction and with the guarded threshold 0.9 are not repeated; the same seeds and mazes of the online grid are the paired reference.'),
+        arms=online_arms(methods),
+        audit_note=online['audit_note'],
+        command_template=online['command_template'],
+        configurations=configurations,
+        cost=cost,
+        execution=dict(partition=PARTITION, cpu_model=CPU_MODEL, memory_mib=MEMORY_MIB, job_name=RELIABILITY_JOB_NAME,
+                       first_row_timeout_seconds=FIRST_ROW_TIMEOUT_SECONDS, batch_by='group',
+                       grid=dict(stage=ONLINE_GRID_STAGE, seeds=list(RELIABILITY_SEEDS),
+                                 concurrency=RELIABILITY_CONCURRENCY, runs=cost['runs'],
+                                 maximum_batch_runs=RELIABILITY_MAXIMUM_BATCH_RUNS, pilot_allocation_cpu_seconds=0,
+                                 phase_cpu_hour_limit=cost['cpu_hour_ceiling'],
+                                 result_root='~/compaction_runs/reliability-grid')),
     )

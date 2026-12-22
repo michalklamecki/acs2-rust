@@ -105,6 +105,9 @@ pub enum OperatorSpecification {
     CracsSubsumption {
         guarded: bool,
     },
+    QualitySubsumption {
+        guarded: bool,
+    },
     IdlePruning {
         min_experience: u32,
     },
@@ -123,6 +126,7 @@ impl OperatorSpecification {
         match self {
             Self::MatureSubsumption { guarded } => Operator::MatureSubsumption { guarded },
             Self::CracsSubsumption { guarded } => Operator::CracsSubsumption { guarded },
+            Self::QualitySubsumption { guarded } => Operator::QualitySubsumption { guarded },
             Self::IdlePruning { min_experience } => Operator::IdlePruning { min_experience },
             Self::DynamicThresholds {
                 size_threshold,

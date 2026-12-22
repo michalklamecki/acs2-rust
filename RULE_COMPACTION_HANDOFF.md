@@ -8,6 +8,57 @@ the next agent must do. Update it whenever the state below changes.
 
 ## What is running now
 
+Nothing. The queue is empty (checked 2026-12-22); 1,085,189 CPU-seconds of the grant are used.
+
+**Prepared, not submitted: the reliability threshold measurement** (`reliability-protocol.json`,
+README section "Reliability threshold"). On 2026-12-22 the user passed on the supervisor's question:
+is rule reliability a necessary condition, how does it affect knowledge, and does a lower threshold
+help, checked on one or two of the environments already used.
+- **Scope:** 1,260 runs, Maze4 and Woods14, seven agents, nine arms, seeds 42-51, validation block.
+  182 CPU-hours reserved, about 198 left in the grant.
+- **Missing:** the user's approval of this design. No `reliability-approval.json` exists; an agent
+  must not write one without it.
+- **A lower `theta_r` alone tests nothing in A2.** Its subsumer must be unmarked, so it has never
+  failed, and experience above 20 then implies quality of at least 0.82. Thresholds 0.7, 0.5 and 0.1
+  are the same method. The new operator `quality_subsumption` drops the mark condition; those arms
+  answer the question.
+- **References:** `none` and guarded A2 at 0.9 come from `online-grid`. For seeds 42-46 every
+  learning field and the validation block of `online-grid` and `evaluation-part-1` are identical,
+  so results repeat across commits.
+- **Steps after approval:** build at the commit that holds the operator (the binary embeds its
+  commit), submit with the README commands, then call `resume()` until all 14 arrays are in,
+  because the grid exceeds the 500-job limit.
+- **Checked so far:** `cargo check`, the operator's unit tests and the Python tests. The release
+  gates and clippy have not run on the new operator.
+
+## Completed: final evaluation (test block, seeds 42-61, 4080 runs)
+
+### Readings (Maze5-7, 20 seeds, paired with `none`)
+
+Registered "helps" criterion, number of claim mazes that meet it:
+
+| agent | blind CRACS | A1 | A2 | A2+A4 |
+|---|---|---|---|---|
+| ACS2 | 0 | 0 | 0 | - |
+| ACS2ER | 0 | 0 | 0 | 0 |
+| ACS2HER | 0 | 1 | 3 | 0 |
+| each of the four ACS2VCP variants | 0 | 3 | 3 | 0 |
+
+- **A2 on ACS2VCP:** population 0.33-0.46 and cost 0.43-0.58 of `none`; the worst maze loses 0.009
+  final success and 0.002 knowledge.
+- **A2 on ACS2 and ACS2ER** loses 0.134 and 0.037 final success (median over mazes).
+- **A1 on ACS2HER is borderline:** 3/3 on validation, 1/3 on test with the same 20 seeds, so the
+  choice of pairs decides it.
+- **Limits of the claim:** the criterion is on means. ACS2VCP k4 with A2 has a small significant
+  drop of 0.006 on Maze7, and the lower end of the 95% interval of the final success difference
+  passes -0.01 in 5 of 12 A2 cells. "The mean loss is at most 0.01" is supported; "no effect" is not.
+- **Audits, six mazes:** A1 0 of 8,972 and A2 0 of 9,084 violated; blind CRACS 3,288 of 4,742;
+  A2+A4 14,098 of 20,164.
+- **Data:** all four parts are in `local/rule-compaction/cluster-runs/`, tables from `analyze.py` in
+  `local/rule-compaction/results/evaluation-test/`, and the Polish report has the test-block section.
+
+### How it ran
+
 **Final evaluation on the test block** (registration
 `experiments/rule-compaction/evaluation-protocol.json`, approval `evaluation-approval.json`,
 2026-12-07; the user asked to run the test set to confirm the grid).
@@ -77,19 +128,8 @@ the next agent must do. Update it whenever the state below changes.
   and the autopilot exited after submitting part 4. Run CPU time was 155.2 CPU-hours, and the
   longest run took 19.4 minutes. The grant stood at 1,085,189 CPU-seconds used. The second
   stopped attempt of part 2 is archived on the cluster as
-  `~/compaction_runs/stopped-evaluation-part-2-attempt-2` (not analysed). Only part 1 has been
-  pulled to `local/rule-compaction/cluster-runs/`. The two clones are no longer pinned.
-- **Preliminary test-block reading** (part 1, seeds 42-46; not a claim). It tracks the grid's
-  validation readings on the same seeds. Median population and cost are unchanged. Blind CRACS
-  loses success everywhere. A1 and A2 are neutral for ACS2VCP and lose for ACS2 (final ΔS about
-  -0.12) and ACS2ER (about -0.04). A2+A4 loses 0.02-0.06. With five seeds, the per-maze
-  criterion flips between 2/3 and 3/3 on validation too, so it waits for all 20 seeds.
-
-**Next steps:**
-1. When all four parts finish, pull them to `local/rule-compaction/cluster-runs/`.
-2. Analyse the test block the way the grid's validation block was analysed, with the registered
-   criterion on Maze5-7 and 20 seeds.
-3. Update the Polish report.
+  `~/compaction_runs/stopped-evaluation-part-2-attempt-2` (not analysed). The two clones are no
+  longer pinned.
 
 ## Completed: online compaction grid (seeds 42-51, 2040 runs, commit `cde006c`)
 
@@ -196,7 +236,7 @@ Root `~/compaction_runs/online-pilot`, local copy `local/rule-compaction/cluster
 2. Generate removed-rule examples from a full-length run on the cluster, not on the laptop, with
    `acs2-measure/examples/compaction_examples.rs`.
 3. Design the adaptive trigger with A2 as the operator.
-4. The final evaluation on the test block is running (see above).
+4. Submit the reliability threshold measurement once the user approves it (see above).
 
 Do not write that an arm "plateaus" or "removes little" from a single seed or an early
 checkpoint (`CLAUDE.md`, "The failure mode this project keeps hitting").

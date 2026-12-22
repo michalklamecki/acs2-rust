@@ -45,7 +45,8 @@ pub use evidence_source::{strided_indices, subsample_indices, EvidenceSource, No
 pub use idle_pruning::{idle_flags, IdlePruningConfiguration, IdleTracker};
 pub use ledger::{RemovalLedger, Restoration};
 pub use mature_subsumption::{
-    is_mature_subsumed, mature_subsumption, mature_subsumption_population,
+    is_mature_subsumed, is_quality_subsumed, mature_subsumption, mature_subsumption_population,
+    quality_subsumption,
     MatureSubsumptionConfiguration,
 };
 pub use outcome::{ReductionOutcome, RemovalReason, Verdict};

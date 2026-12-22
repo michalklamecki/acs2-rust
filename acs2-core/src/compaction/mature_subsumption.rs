@@ -42,6 +42,31 @@ pub fn mature_subsumption<const N: usize>(
     )
 }
 
+pub fn is_quality_subsumed<const N: usize>(
+    candidate: &Classifier<N>,
+    subsumer: &Classifier<N>,
+    config: &MatureSubsumptionConfiguration,
+) -> bool {
+    subsumer.exp > config.theta_exp
+        && subsumer.is_reliable(config.theta_r)
+        && subsumer.is_more_general(candidate)
+        && subsumer.condition.includes(&candidate.condition)
+        && subsumer.action == candidate.action
+        && subsumer.effect.subsumes(&candidate.effect)
+}
+
+pub fn quality_subsumption<const N: usize>(
+    rules: &[Classifier<N>],
+    config: &MatureSubsumptionConfiguration,
+    guard: Option<ValueGuard>,
+) -> ReductionOutcome {
+    absorb(
+        rules,
+        |candidate, survivor| is_quality_subsumed(candidate, survivor, config),
+        guard,
+    )
+}
+
 pub fn mature_subsumption_population<const N: usize>(
     population: &Population<N>,
     config: &MatureSubsumptionConfiguration,
@@ -116,6 +141,42 @@ mod tests {
         general.set_mark(&perception(b"110"));
         let outcome = mature_subsumption(&[specific, general], &config(), None);
         assert_eq!(outcome.kept_indices(), vec![0, 1]);
+    }
+
+    #[test]
+    fn quality_subsumption_ignores_the_mark_and_keeps_every_other_condition() {
+        let specific = classifier(b"10#", 0, b"##1", 0.95);
+        let mut general = classifier(b"1##", 0, b"##1", 0.6);
+        general.set_mark(&perception(b"110"));
+        let kept = |general: &Classifier<3>, theta_r| {
+            let config = MatureSubsumptionConfiguration::new(THETA_EXP, theta_r);
+            quality_subsumption(&[specific.clone(), general.clone()], &config, None).kept_indices()
+        };
+        assert_eq!(kept(&general, 0.5), vec![1]);
+        assert_eq!(kept(&general, 0.6), vec![0, 1]);
+        let mut young = general.clone();
+        young.exp = THETA_EXP;
+        assert_eq!(kept(&young, 0.5), vec![0, 1]);
+        for other in [classifier(b"1##", 1, b"##1", 0.95), classifier(b"1##", 0, b"###", 0.95),
+            classifier(b"0##", 0, b"##1", 0.95), classifier(b"1#0", 0, b"##1", 0.95)] {
+            assert_eq!(kept(&other, 0.5), vec![0, 1]);
+        }
+    }
+
+    #[test]
+    fn quality_subsumption_equals_mature_subsumption_without_marks() {
+        let mut rng = ChaChaRandomSource::from_seed(7);
+        for _ in 0..200 {
+            let mut population = random_population(&mut rng, 30);
+            for index in 0..population.len() {
+                let rule = population.get(index).clone();
+                let mut unmarked = Classifier::copy_from(&rule, 0);
+                unmarked.exp = rule.exp;
+                *population.get_mut(index) = unmarked;
+            }
+            assert_eq!(quality_subsumption(population.classifiers(), &config(), None),
+                mature_subsumption(population.classifiers(), &config(), None));
+        }
     }
 
     #[test]

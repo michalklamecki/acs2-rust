@@ -10,7 +10,9 @@ use crate::compaction::dynamic_thresholds::{prune_by_thresholds, DynamicThreshol
 use crate::compaction::evidence_source::EvidenceSource;
 use crate::compaction::idle_pruning::{IdlePruningConfiguration, IdleTracker};
 use crate::compaction::ledger::{RemovalLedger, Restoration};
-use crate::compaction::mature_subsumption::{mature_subsumption, MatureSubsumptionConfiguration};
+use crate::compaction::mature_subsumption::{
+    mature_subsumption, quality_subsumption, MatureSubsumptionConfiguration,
+};
 use crate::compaction::outcome::{ReductionOutcome, RemovalReason, Verdict};
 use crate::compaction::trigger::{
     BaseTrigger, CompactionPolicy, CompactionStrength, Never, ReductionFeedback, StrengthBounds,
@@ -35,6 +37,7 @@ pub enum CompactionMode {
 pub enum OperatorKind {
     MatureSubsumption,
     CracsSubsumption,
+    QualitySubsumption,
     IdlePruning,
     DynamicThresholds,
     Capacity,
@@ -44,6 +47,7 @@ pub enum OperatorKind {
 pub enum Operator {
     MatureSubsumption { guarded: bool },
     CracsSubsumption { guarded: bool },
+    QualitySubsumption { guarded: bool },
     IdlePruning { min_experience: u32 },
     DynamicThresholds(DynamicThresholds),
     Capacity(CapacityConfiguration),
@@ -54,6 +58,7 @@ impl Operator {
         match self {
             Self::MatureSubsumption { .. } => OperatorKind::MatureSubsumption,
             Self::CracsSubsumption { .. } => OperatorKind::CracsSubsumption,
+            Self::QualitySubsumption { .. } => OperatorKind::QualitySubsumption,
             Self::IdlePruning { .. } => OperatorKind::IdlePruning,
             Self::DynamicThresholds(_) => OperatorKind::DynamicThresholds,
             Self::Capacity(_) => OperatorKind::Capacity,
@@ -654,6 +659,11 @@ impl<const N: usize> ReductionEngine<N> {
             Operator::CracsSubsumption { guarded } => compact_guarded(
                 population.classifiers(),
                 &CompactionConfiguration::new(strength.maturity_experience, theta_r),
+                guard(*guarded),
+            ),
+            Operator::QualitySubsumption { guarded } => quality_subsumption(
+                population.classifiers(),
+                &MatureSubsumptionConfiguration::new(strength.maturity_experience, theta_r),
                 guard(*guarded),
             ),
             Operator::IdlePruning { min_experience } => {

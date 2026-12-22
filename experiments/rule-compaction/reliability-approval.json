@@ -1,0 +1,8 @@
+{
+  "approved": true,
+  "plan_sha256": "1569b8dd10c3d651c40c9099c4c557c05765afc10cd4ae3d2b0c79245690acbd",
+  "confirmed_on": "2026-12-22",
+  "phase_cpu_hour_limit": 182,
+  "scope": "reliability_threshold_grid",
+  "note": "The user approved on 2026-12-22, after seeing the design and its cost, to run the reliability threshold measurement on the cluster: 1260 runs on Maze4 and Woods14, nine arms, seven agents, seeds 42-51, 182 CPU-hours reserved."
+}

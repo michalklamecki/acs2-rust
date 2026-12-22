@@ -8,16 +8,21 @@ the next agent must do. Update it whenever the state below changes.
 
 ## What is running now
 
-Nothing. The queue is empty (checked 2026-12-22); 1,085,189 CPU-seconds of the grant are used.
-
-**Prepared, not submitted: the reliability threshold measurement** (`reliability-protocol.json`,
+**Reliability threshold measurement, submitted 2026-12-22 22:22** (`reliability-protocol.json`,
 README section "Reliability threshold"). On 2026-12-22 the user passed on the supervisor's question:
 is rule reliability a necessary condition, how does it affect knowledge, and does a lower threshold
 help, checked on one or two of the environments already used.
 - **Scope:** 1,260 runs, Maze4 and Woods14, seven agents, nine arms, seeds 42-51, validation block.
-  182 CPU-hours reserved, about 198 left in the grant.
-- **Missing:** the user's approval of this design. No `reliability-approval.json` exists; an agent
-  must not write one without it.
+  182 CPU-hours reserved; 1,085,189 CPU-seconds of the grant were used before it.
+- **Approval:** the user approved this design on 2026-12-22 (`reliability-approval.json`).
+- **Identity:** commit `927cbc7`, binary SHA-256
+  `ff2ed3cc55969fadf437b0da3c9138f9fd42656fcbd9aca0090817845b95c712`, root
+  `~/compaction_runs/reliability-grid`.
+- **Do not pull or rebuild in `~/acs2-rust` until all 1,260 runs are done.** Jobs check the clone's
+  `HEAD` and the binary's hash.
+- **Autopilot** `~/acs2-smoke/autopilot-reliability.sh` (log with the same name) calls `resume()`
+  every 5 minutes until all 14 arrays are in. Five were queued at the start, because of the
+  500-job limit. It exits on `DependencyNeverSatisfied` or a `STOP` file.
 - **A lower `theta_r` alone tests nothing in A2.** Its subsumer must be unmarked, so it has never
   failed, and experience above 20 then implies quality of at least 0.82. Thresholds 0.7, 0.5 and 0.1
   are the same method. The new operator `quality_subsumption` drops the mark condition; those arms
@@ -25,9 +30,9 @@ help, checked on one or two of the environments already used.
 - **References:** `none` and guarded A2 at 0.9 come from `online-grid`. For seeds 42-46 every
   learning field and the validation block of `online-grid` and `evaluation-part-1` are identical,
   so results repeat across commits.
-- **Steps after approval:** build at the commit that holds the operator (the binary embeds its
-  commit), submit with the README commands, then call `resume()` until all 14 arrays are in,
-  because the grid exceeds the 500-job limit.
+- **When it finishes:** pull the root, then run `analyze.py` on `reliability-grid` and `online-grid`
+  with `--block validation --mazes maze4 woods14`. Fill section 5 of
+  `local/rule-compaction/documents/warunek-kompaktowania.md`.
 - **Checked so far:** `cargo check`, the operator's unit tests and the Python tests. The release
   gates and clippy have not run on the new operator.
 
@@ -236,7 +241,7 @@ Root `~/compaction_runs/online-pilot`, local copy `local/rule-compaction/cluster
 2. Generate removed-rule examples from a full-length run on the cluster, not on the laptop, with
    `acs2-measure/examples/compaction_examples.rs`.
 3. Design the adaptive trigger with A2 as the operator.
-4. Submit the reliability threshold measurement once the user approves it (see above).
+4. Analyse the reliability threshold measurement when it finishes (see above).
 
 Do not write that an arm "plateaus" or "removes little" from a single seed or an early
 checkpoint (`CLAUDE.md`, "The failure mode this project keeps hitting").

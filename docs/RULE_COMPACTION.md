@@ -196,11 +196,11 @@ Everything below is implemented and tested; what has run on the cluster is liste
 
 ### Next step
 
-The candidates, none approved yet:
+The candidates; only the last is approved:
 - test the value-drift hypothesis behind the ACS2 and ACS2ER success loss;
 - generate removed-rule examples from full-length runs;
 - design the adaptive trigger with A2 as the operator;
-- run the reliability threshold measurement (`reliability-protocol.json`), prepared and pending approval.
+- analyse the reliability threshold measurement (`reliability-protocol.json`), approved and submitted on 2026-12-22.
 
 Figures come from `experiments/rule-compaction/plots.py`, and removed-rule examples from
 `acs2-measure/examples/compaction_examples.rs`.

@@ -8,33 +8,40 @@ the next agent must do. Update it whenever the state below changes.
 
 ## What is running now
 
-**Reliability threshold measurement, submitted 2026-12-22 22:22** (`reliability-protocol.json`,
-README section "Reliability threshold"). On 2026-12-22 the user passed on the supervisor's question:
-is rule reliability a necessary condition, how does it affect knowledge, and does a lower threshold
-help, checked on one or two of the environments already used.
-- **Scope:** 1,260 runs, Maze4 and Woods14, seven agents, nine arms, seeds 42-51, validation block.
-  182 CPU-hours reserved; 1,085,189 CPU-seconds of the grant were used before it.
-- **Approval:** the user approved this design on 2026-12-22 (`reliability-approval.json`).
-- **Identity:** commit `927cbc7`, binary SHA-256
-  `ff2ed3cc55969fadf437b0da3c9138f9fd42656fcbd9aca0090817845b95c712`, root
-  `~/compaction_runs/reliability-grid`.
-- **Do not pull or rebuild in `~/acs2-rust` until all 1,260 runs are done.** Jobs check the clone's
-  `HEAD` and the binary's hash.
-- **Autopilot** `~/acs2-smoke/autopilot-reliability.sh` (log with the same name) calls `resume()`
-  every 5 minutes until all 14 arrays are in. Five were queued at the start, because of the
-  500-job limit. It exits on `DependencyNeverSatisfied` or a `STOP` file.
-- **A lower `theta_r` alone tests nothing in A2.** Its subsumer must be unmarked, so it has never
-  failed, and experience above 20 then implies quality of at least 0.82. Thresholds 0.7, 0.5 and 0.1
-  are the same method. The new operator `quality_subsumption` drops the mark condition; those arms
-  answer the question.
-- **References:** `none` and guarded A2 at 0.9 come from `online-grid`. For seeds 42-46 every
-  learning field and the validation block of `online-grid` and `evaluation-part-1` are identical,
-  so results repeat across commits.
-- **When it finishes:** pull the root, then run `analyze.py` on `reliability-grid` and `online-grid`
-  with `--block validation --mazes maze4 woods14`. Fill section 5 of
-  `local/rule-compaction/documents/warunek-kompaktowania.md`.
-- **Checked so far:** `cargo check`, the operator's unit tests and the Python tests. The release
-  gates and clippy have not run on the new operator.
+Nothing. The queue is empty (checked 2026-12-25); 1,168,257 CPU-seconds of the grant are used
+(324.5 of 500 CPU-hours). No clone is pinned.
+
+## Completed: reliability threshold measurement (1,260 runs, commit `927cbc7`)
+
+Registration `reliability-protocol.json`, approved by the user on 2026-12-22. It answers the
+supervisor's question: is rule reliability a necessary condition, how does it affect knowledge, and
+does a lower threshold help. Maze4 and Woods14, seven agents, nine arms, seeds 42-51, validation
+block; `none` and guarded A2 at 0.9 come from `online-grid`. All runs ended with exit 0, using about
+23 CPU-hours. Local copy `local/rule-compaction/cluster-runs/reliability-grid`; tables and contrasts
+in `local/rule-compaction/results/reliability/`; the Polish answer is section 5 of
+`local/rule-compaction/documents/warunek-kompaktowania.md`.
+
+- **A lower `theta_r` alone barely changes A2.** Its subsumer must be unmarked, so it has never
+  failed, and experience above 20 then implies quality of at least 0.82. The operator
+  `quality_subsumption` drops the mark condition; there the threshold decides on its own.
+
+Mean paired differences over the 14 maze-agent cells, with 95% intervals over seeds:
+
+| contrast | final knowledge | final success | population |
+|---|---|---|---|
+| A2, 0.5 against 0.9 | -0.0001 [-0.0004, +0.0003] | +0.003 [-0.005, +0.010] | -0.2% |
+| no mark, unguarded, 0.5 against 0.9 | -0.0002 [-0.0012, +0.0008] | +0.001 [-0.005, +0.006] | -1.5% |
+| no mark, unguarded, 0.1 against 0.9 | -0.0013 [-0.0023, -0.0002] | +0.004 [-0.001, +0.010] | -4.9% |
+| no mark, guarded, 0.1 against A2 | +0.0004 [-0.0002, +0.0010] | +0.004 [-0.005, +0.013] | -0.4% |
+| A2 unguarded against guarded, both 0.9 | +0.0001 [-0.0007, +0.0010] | -0.070 [-0.078, -0.062] | -24.8% |
+
+- **Reading:** reliability of the subsumer is not necessary for keeping knowledge in the tested
+  range, and lowering the threshold does not help. The value guard, not the threshold, protects
+  success. Keep 0.9.
+- **Limits:** tuning mazes and the validation block only; experience, action, effect and inclusion
+  conditions stayed; no multiplicity correction. `knowledge` covers only moves that change the cell.
+- **Not run:** the release gates and clippy on the new operator (only `cargo check`, its unit tests
+  and the release build).
 
 ## Completed: final evaluation (test block, seeds 42-61, 4080 runs)
 
@@ -241,7 +248,6 @@ Root `~/compaction_runs/online-pilot`, local copy `local/rule-compaction/cluster
 2. Generate removed-rule examples from a full-length run on the cluster, not on the laptop, with
    `acs2-measure/examples/compaction_examples.rs`.
 3. Design the adaptive trigger with A2 as the operator.
-4. Analyse the reliability threshold measurement when it finishes (see above).
 
 Do not write that an arm "plateaus" or "removes little" from a single seed or an early
 checkpoint (`CLAUDE.md`, "The failure mode this project keeps hitting").

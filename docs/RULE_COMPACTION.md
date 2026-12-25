@@ -194,13 +194,17 @@ Everything below is implemented and tested; what has run on the cluster is liste
   exact mature subsumption meets the registered criterion on 3/3 mazes for ACS2HER and every
   ACS2VCP variant, and on none for ACS2 and ACS2ER.
 
+- **Reliability threshold measurement** (`reliability-protocol.json`, approved 2026-12-22): Maze4 and
+  Woods14, seeds 42-51, 1,260 runs at commit `927cbc7`, all complete. Dropping the reliability
+  condition costs 0.0013 final knowledge on average and lowering the threshold brings no gain; the
+  value guard is what protects success. Readings are in `RULE_COMPACTION_HANDOFF.md`.
+
 ### Next step
 
-The candidates; only the last is approved:
+The candidates, none approved yet:
 - test the value-drift hypothesis behind the ACS2 and ACS2ER success loss;
 - generate removed-rule examples from full-length runs;
-- design the adaptive trigger with A2 as the operator;
-- analyse the reliability threshold measurement (`reliability-protocol.json`), approved and submitted on 2026-12-22.
+- design the adaptive trigger with A2 as the operator.
 
 Figures come from `experiments/rule-compaction/plots.py`, and removed-rule examples from
 `acs2-measure/examples/compaction_examples.rs`.
